@@ -84,7 +84,7 @@ func (a *App) StartHost(name string) (HostInfo, error) {
 	if err != nil {
 		return HostInfo{}, fmt.Errorf("could not create the host's security key: %w", err)
 	}
-	gate, err := secure.NewGate(id.Fingerprint)
+	gate, err := secure.LoadOrCreateGate(a.opts.ConfigDir, id.Fingerprint)
 	if err != nil {
 		return HostInfo{}, err
 	}

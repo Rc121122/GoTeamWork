@@ -1,128 +1,72 @@
 //go:build windows
-// +build windows
 
 package clipboard
 
 import (
-	"fmt"
+	"errors"
+	"runtime"
+	"syscall"
 	"unsafe"
 
-	"golang.design/x/clipboard"
+	xclip "golang.design/x/clipboard"
 )
 
-/*
-#cgo windows CFLAGS: -DWIN32 -DWINVER=0x0600
-#cgo windows LDFLAGS: -lole32 -lshell32 -luser32
+// Plain syscalls instead of cgo, so Windows builds need no C compiler, and
+// the wide-character API so file names in any language survive.
+var (
+	user32           = syscall.NewLazyDLL("user32.dll")
+	shell32          = syscall.NewLazyDLL("shell32.dll")
+	openClipboard    = user32.NewProc("OpenClipboard")
+	closeClipboard   = user32.NewProc("CloseClipboard")
+	getClipboardData = user32.NewProc("GetClipboardData")
+	dragQueryFileW   = shell32.NewProc("DragQueryFileW")
+)
 
-#include <windows.h>
-#include <shlobj.h>
-#include <ole2.h>
-#include <stdlib.h>
+const cfHDROP = 15
 
-static char** GetClipboardFilePaths() {
-    if (!OpenClipboard(NULL)) {
-        return NULL;
-    }
+// filesOnClipboard returns the paths copied in Explorer, if any.
+func filesOnClipboard() []string {
+	// The clipboard is owned per thread while it is open.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 
-    HANDLE hData = GetClipboardData(CF_HDROP);
-    if (hData == NULL) {
-        CloseClipboard();
-        return NULL;
-    }
-
-    HDROP hDrop = (HDROP)hData;
-    UINT fileCount = DragQueryFile(hDrop, 0xFFFFFFFF, NULL, 0);
-
-    if (fileCount == 0) {
-        CloseClipboard();
-        return NULL;
-    }
-
-    char** paths = (char**)malloc(sizeof(char*) * (fileCount + 1));
-    if (paths == NULL) {
-        CloseClipboard();
-        return NULL;
-    }
-
-    for (UINT i = 0; i < fileCount; i++) {
-        UINT pathLen = DragQueryFile(hDrop, i, NULL, 0) + 1;
-        paths[i] = (char*)malloc(pathLen);
-        if (paths[i] == NULL) {
-            // Clean up previously allocated paths
-            for (UINT j = 0; j < i; j++) {
-                free(paths[j]);
-            }
-            free(paths);
-            CloseClipboard();
-            return NULL;
-        }
-        DragQueryFile(hDrop, i, paths[i], pathLen);
-    }
-    paths[fileCount] = NULL;
-
-    CloseClipboard();
-    return paths;
-}
-*/
-import "C"
-
-// GetFilePathsFromClipboard reads file paths from Windows clipboard using CF_HDROP
-func GetFilePathsFromClipboard() []string {
-	pathsPtr := C.GetClipboardFilePaths()
-	if pathsPtr == nil {
+	if r, _, _ := openClipboard.Call(0); r == 0 {
 		return nil
 	}
-	defer func() {
-		// Free the C array
-		for i := 0; ; i++ {
-			pathPtr := *(**C.char)(unsafe.Pointer(uintptr(unsafe.Pointer(pathsPtr)) + uintptr(i)*unsafe.Sizeof(uintptr(0))))
-			if pathPtr == nil {
-				break
-			}
-			C.free(unsafe.Pointer(pathPtr))
-		}
-		C.free(unsafe.Pointer(pathsPtr))
-	}()
+	defer closeClipboard.Call()
 
-	var paths []string
-	for i := 0; ; i++ {
-		pathPtr := *(**C.char)(unsafe.Pointer(uintptr(unsafe.Pointer(pathsPtr)) + uintptr(i)*unsafe.Sizeof(uintptr(0))))
-		if pathPtr == nil {
-			break
-		}
-		path := C.GoString(pathPtr)
-		paths = append(paths, path)
+	h, _, _ := getClipboardData.Call(cfHDROP)
+	if h == 0 {
+		return nil
 	}
-
+	n, _, _ := dragQueryFileW.Call(h, 0xFFFFFFFF, 0, 0)
+	paths := make([]string, 0, n)
+	for i := uintptr(0); i < n; i++ {
+		size, _, _ := dragQueryFileW.Call(h, i, 0, 0)
+		if size == 0 {
+			continue
+		}
+		buf := make([]uint16, size+1)
+		dragQueryFileW.Call(h, i, uintptr(unsafe.Pointer(&buf[0])), size+1)
+		paths = append(paths, syscall.UTF16ToString(buf))
+	}
 	return paths
 }
 
-// ReadClipboard reads the current clipboard content and returns a ClipboardItem
+// ReadClipboard returns what is on the clipboard: files first, then an
+// image, then text.
 func ReadClipboard() (*ClipboardItem, error) {
-	// Try to read as file paths from Windows clipboard
-	if filePaths := GetFilePathsFromClipboard(); len(filePaths) > 0 {
-		return &ClipboardItem{
-			Type:  ClipboardFile,
-			Files: filePaths,
-		}, nil
+	if err := xclip.Init(); err != nil {
+		return nil, err
 	}
-
-	// Try to read as image
-	if imgData := clipboard.Read(clipboard.FmtImage); len(imgData) > 0 {
-		return &ClipboardItem{
-			Type:  ClipboardImage,
-			Image: imgData,
-		}, nil
+	if files := filesOnClipboard(); len(files) > 0 {
+		return &ClipboardItem{Type: ClipboardFile, Files: files}, nil
 	}
-
-	// Try to read as text
-	if textData := clipboard.Read(clipboard.FmtText); len(textData) > 0 {
-		text := string(textData)
-		return &ClipboardItem{
-			Type: ClipboardText,
-			Text: text,
-		}, nil
+	if img := xclip.Read(xclip.FmtImage); len(img) > 0 {
+		return &ClipboardItem{Type: ClipboardImage, Image: img}, nil
 	}
-
-	return nil, fmt.Errorf("no supported clipboard content found")
+	if text := xclip.Read(xclip.FmtText); len(text) > 0 {
+		return &ClipboardItem{Type: ClipboardText, Text: string(text)}, nil
+	}
+	return nil, errors.New("no supported clipboard content found")
 }

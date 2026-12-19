@@ -2,6 +2,8 @@ package secure
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -84,5 +86,46 @@ func TestCodeForOtherHostIsRefused(t *testing.T) {
 	gb.secret = ga.secret
 	if err := ga.Admit(gb.Code().String()); err == nil {
 		t.Fatal("code for another host was admitted")
+	}
+}
+
+func TestGateKeepsSecretAcrossRestarts(t *testing.T) {
+	dir := t.TempDir()
+	id, err := NewEphemeralIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g1, err := LoadOrCreateGate(dir, id.Fingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := g1.Code().String()
+
+	g2, err := LoadOrCreateGate(dir, id.Fingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g2.Code().String() != code {
+		t.Fatalf("code changed after restart: %s -> %s", code, g2.Code())
+	}
+	if err := g2.Admit(code); err != nil {
+		t.Fatalf("old code refused after restart: %v", err)
+	}
+
+	if err := g2.Rotate(); err != nil {
+		t.Fatal(err)
+	}
+	g3, err := LoadOrCreateGate(dir, id.Fingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g3.Code().String() == code {
+		t.Fatal("rotated code was not saved")
+	}
+	if err := g3.Admit(code); err == nil {
+		t.Fatal("old code still accepted after rotation")
+	}
+	if fi, err := os.Stat(filepath.Join(dir, joinSecretFile)); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("secret file mode: %v %v", fi.Mode(), err)
 	}
 }

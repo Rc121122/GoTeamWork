@@ -189,6 +189,55 @@ func TestHostJoinChatAndShareFiles(t *testing.T) {
 	}
 }
 
+func TestRejoinAfterHostRestart(t *testing.T) {
+	hostApp, _ := newTestApp(t)
+	info, err := hostApp.StartHost("host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest, _ := newTestApp(t)
+	addr := "127.0.0.1:" + strconv.Itoa(info.Port)
+	if _, err := guest.Connect(ConnectRequest{Address: addr, JoinCode: info.JoinCode, Name: "Ann"}); err != nil {
+		t.Fatal(err)
+	}
+	guest.Disconnect()
+
+	// The host restarts (new port, new session tokens) but keeps its key
+	// and its join code, so the guest gets back in without typing anything.
+	hostApp.StopHost()
+	again, err := hostApp.StartHost("host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.JoinCode != info.JoinCode || again.Fingerprint != info.Fingerprint {
+		t.Fatalf("restart changed the code or key: %+v vs %+v", again, info)
+	}
+	addr = "127.0.0.1:" + strconv.Itoa(again.Port)
+	// The port changed, so the guest finds the host by its remembered key.
+	if _, err := guest.Connect(ConnectRequest{Address: addr, Name: "Ann"}); err != nil {
+		t.Fatalf("rejoin after restart: %v", err)
+	}
+	guest.Disconnect()
+
+	// After "New code" the remembered code no longer works.
+	if _, err := hostApp.NewJoinCode(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := guest.Connect(ConnectRequest{Address: addr, Name: "Ann"}); err == nil {
+		t.Fatal("old code still worked after the host made a new one")
+	}
+
+	// A different host at a known address is not trusted without a code.
+	stranger, _ := newTestApp(t)
+	sInfo, err := stranger.StartHost("stranger")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := guest.Connect(ConnectRequest{Address: "127.0.0.1:" + strconv.Itoa(sInfo.Port), Name: "Ann"}); err == nil {
+		t.Fatal("joined an unknown host without a code")
+	}
+}
+
 func TestNormalizeAddress(t *testing.T) {
 	cases := map[string]string{
 		"192.168.1.5":            "192.168.1.5:47821",

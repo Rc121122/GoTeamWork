@@ -41,9 +41,6 @@ func startClipWatch(ctx context.Context, a *App) *clipWatch {
 		a.opts.Log.Warn("clipboard unavailable; the share HUD is off", "err", err)
 		return w
 	}
-	if !clipboard.HasAccessibilityPermission() {
-		clipboard.RequestAccessibilityPermission()
-	}
 	changes := clipboard.Watch(ctx.Done())
 	go func() {
 		var lastFiles []string

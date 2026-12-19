@@ -95,6 +95,17 @@ func (a *App) Connect(req ConnectRequest) (SessionInfo, error) {
 			kh, ok = a.known.lookup(func(h knownHost) bool { return h.Address == addr })
 		}
 		if !ok {
+			// The host may have moved to another port or address. Ask it for
+			// its key; we only trust it if that key is one we already know,
+			// and the connection below pins the whole key again.
+			ctx, cancel := context.WithTimeout(a.baseCtx(), 4*time.Second)
+			h, found := a.probeHost(ctx, addr)
+			cancel()
+			if found {
+				kh, ok = a.known.lookup(func(k knownHost) bool { return k.Fingerprint == h.Fingerprint })
+			}
+		}
+		if !ok {
 			return SessionInfo{}, errors.New("enter the join code shown on the host")
 		}
 		fp, err := secure.ParseFingerprint(kh.Fingerprint)

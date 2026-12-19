@@ -1,5 +1,4 @@
 //go:build !darwin && !windows
-// +build !darwin,!windows
 
 package clipboard
 
@@ -9,14 +8,11 @@ import (
 	"golang.design/x/clipboard"
 )
 
-// ReadClipboard reads the current clipboard content and returns a ClipboardItem
+// ReadClipboard returns what is on the clipboard: an image, then text.
 func ReadClipboard() (*ClipboardItem, error) {
-	// Initialize clipboard if needed
-	err := clipboard.Init()
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize clipboard: %w", err)
+	if err := clipboard.Init(); err != nil { // runs once; later calls are free
+		return nil, fmt.Errorf("clipboard unavailable: %w", err)
 	}
-
 	// Try to read as image
 	if imgData := clipboard.Read(clipboard.FmtImage); len(imgData) > 0 {
 		return &ClipboardItem{

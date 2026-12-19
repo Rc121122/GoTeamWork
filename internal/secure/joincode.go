@@ -5,6 +5,10 @@ import (
 	"crypto/subtle"
 	"encoding/binary"
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -127,13 +131,14 @@ type Gate struct {
 	mu       sync.Mutex
 	fp       Fingerprint
 	secret   uint32
+	path     string // where the secret is kept; empty for an in-memory gate
 	failures []time.Time
 	now      func() time.Time
 }
 
 // Lockout policy: after maxFailures wrong codes within failureWindow, every
 // attempt is refused until the window passes. With a 30-bit secret that
-// keeps guessing hopeless (years of attempts on average).
+// keeps guessing hopeless (about a century of attempts on average).
 const (
 	maxFailures   = 10
 	failureWindow = time.Minute
@@ -148,6 +153,26 @@ func NewGate(fp Fingerprint) (*Gate, error) {
 	return g, g.Rotate()
 }
 
+// joinSecretFile keeps the host's join secret between runs, so the code
+// people were given keeps working after the host restarts.
+const joinSecretFile = "join-secret"
+
+// LoadOrCreateGate returns a gate whose secret is kept in dir. The same code
+// stays valid across restarts until Rotate is called.
+func LoadOrCreateGate(dir string, fp Fingerprint) (*Gate, error) {
+	g := &Gate{fp: fp, now: time.Now, path: filepath.Join(dir, joinSecretFile)}
+	if raw, err := os.ReadFile(g.path); err == nil {
+		v, perr := strconv.ParseUint(strings.TrimSpace(string(raw)), 16, 32)
+		if perr == nil && v < 1<<secretBits {
+			g.secret = uint32(v)
+			return g, nil
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return g, g.Rotate()
+}
+
 // Rotate replaces the secret, invalidating the old code for new users.
 // Users already connected stay connected.
 func (g *Gate) Rotate() error {
@@ -155,8 +180,17 @@ func (g *Gate) Rotate() error {
 	if _, err := rand.Read(b[:]); err != nil {
 		return err
 	}
+	secret := binary.BigEndian.Uint32(b[:]) & (1<<secretBits - 1)
+	if g.path != "" {
+		if err := os.MkdirAll(filepath.Dir(g.path), 0o700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(g.path, []byte(strconv.FormatUint(uint64(secret), 16)+"\n"), 0o600); err != nil {
+			return err
+		}
+	}
 	g.mu.Lock()
-	g.secret = binary.BigEndian.Uint32(b[:]) & (1<<secretBits - 1)
+	g.secret = secret
 	g.mu.Unlock()
 	return nil
 }

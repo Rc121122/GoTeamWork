@@ -1,304 +1,105 @@
 # GoTeamWork
 
-A real-time collaborative clipboard sharing and chat application built with Go and Wails, enabling seamless data synchronization across devices in team environments.
+Share clipboards, images, files and chat with people on the same network.
+One person hosts, everyone else joins with a short code, and every byte between
+them is encrypted with TLS 1.3.
+
+Built with Go and [Wails](https://wails.io): the Go side does all the work
+(networking, security, transfers, clipboard), and the React side only draws the
+screen.
 
 ## Features
 
-- **Real-time Clipboard Synchronization**: Share clipboard content instantly between host and connected clients
-- **Group Chat**: Built-in chat functionality for team communication
-- **Cross-Platform GUI**: Native desktop application using Wails framework
-- **Host/Client Architecture**: Flexible deployment with central host server and multiple clients
-- **User Management**: Username-based authentication with unique validation
-- **Room System**: Dynamic room creation and invitation-based joining
-- **REST API**: Comprehensive API for client-server communication
-- **LAN Discovery**: Automatic network scanning for host discovery
-- **Hotkey Integration**: Clipboard sharing triggered by customizable hotkeys
-- **Transparent HUD**: Floating gopher icon for clipboard sharing notifications
+- **Encrypted by default.** The host has a long-lived TLS identity. The join
+  code a guest types carries part of the host's certificate fingerprint, so a
+  look-alike host on the same Wi-Fi fails the check. See
+  [docs/security.md](docs/security.md).
+- **Find hosts automatically.** mDNS (`_goteamwork._tcp`) first, then a quick
+  scan of the local subnet for networks that block multicast.
+- **Rooms.** Create a room, invite people (they have 30 seconds to accept), or
+  ask to join and let the owner approve.
+- **Share anything.** Text keeps its formatting, images go as PNG, and files or
+  whole folders stream as one tar archive with zstd compression. Already
+  compressed files (zip, mp4, jpg…) skip the compressor so big transfers stay
+  fast.
+- **Clipboard gopher.** After you copy something, a small gopher appears next to
+  the pointer. Click it or press Enter to share; Esc dismisses it. It can be
+  turned off in Settings.
+- **Keyboard first.** Press `?` anywhere for the full list.
 
-## Prerequisites
+| Keys | Action |
+| --- | --- |
+| `H` / `J` | Host or join (start screen) |
+| `Ctrl/⌘ 1` `2` `3` | Lobby, current room, host panel |
+| `Ctrl/⌘ Shift V` | Share your clipboard |
+| `Ctrl/⌘ O` | Share files |
+| `Ctrl/⌘ I` | Invite someone to the room |
+| `/` | Write a chat message |
+| `Enter` / `Esc` | Accept or decline any prompt |
+| `Ctrl/⌘ ,` | Settings |
 
-- **Go**: 1.25.2 or higher
-- **Node.js**: 18.x or higher (with npm)
-- **Wails CLI**: v2.10.2 or higher
-- **Git**: For cloning the repository
+You can also drop files anywhere on the window to share them.
 
-### Platform-Specific Requirements
+## Build
 
-#### macOS
-- Xcode Command Line Tools
-- macOS 10.13 or higher
+Requirements: Go 1.25+, Node 20+, and the
+[Wails v2 CLI](https://wails.io/docs/gettingstarted/installation)
+(`go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2`).
 
-#### Windows
-- Windows 10 or higher
-- WebView2 Runtime (automatically installed with Wails, or download from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/))
-- GCC (MinGW-w64 recommended) for CGO compilation
+Platform libraries:
 
-#### Linux
-- GTK3 development libraries
-- WebKitGTK development libraries
+- **macOS:** Xcode Command Line Tools.
+- **Windows:** WebView2 (preinstalled on Windows 11). No C compiler needed.
+- **Linux:** `sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev`
+  and add `-tags webkit2_41` to the commands below.
 
-## Installation
-
-### 1. Install Wails CLI (v2.10.2)
-
-#### macOS
 ```bash
-# Install Xcode Command Line Tools if not already installed
-xcode-select --install
-
-# Install Wails CLI
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
-```
-
-#### Windows
-```bash
-# Install Wails CLI
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
-
-# Ensure WebView2 Runtime is installed (Wails will prompt if needed)
-# Download from: https://developer.microsoft.com/microsoft-edge/webview2/
-```
-
-#### Linux (Ubuntu/Debian)
-```bash
-# Install system dependencies
-sudo apt update
-sudo apt install -y build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.0-dev
-
-# Install Wails CLI
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
-```
-
-### 2. Clone and Setup Project
-```bash
-# Clone the repository
 git clone https://github.com/Rc121122/GoTeamWork.git
 cd GoTeamWork
-
-# Install Go dependencies
-go mod download
-
-# Install frontend dependencies
-cd frontend
-npm install
-cd ..
+wails build -clean -trimpath -ldflags "-s -w -X main.version=v2.0.0"
+# the app is in build/bin/
 ```
 
-### 3. Build the Application
+`wails dev` runs it with hot reload.
 
-#### Build for Current Platform
+On macOS the app is not code-signed yet: right-click → Open the first time.
+It no longer asks for Accessibility permission: reading the clipboard and the
+pointer position don't need it.
+
+### Tests
+
 ```bash
-wails build
+mkdir -p frontend/dist && touch frontend/dist/index.html   # the Go embed needs a file
+go vet ./...
+go test -race ./...
+cd frontend && npm ci && npm run build                      # type-checks, then bundles
 ```
 
-#### Build for Specific Platforms
+`internal/app/app_test.go` starts a real host and a real guest over TLS and
+checks the whole flow: no code, a code from a different host, chat, sharing a
+folder and downloading it, and rejoining without a code.
 
-**macOS Intel:**
-```bash
-wails build -platform darwin/amd64
-```
-
-**macOS Apple Silicon:**
-```bash
-wails build -platform darwin/arm64
-```
-
-**Windows (64-bit):**
-```bash
-wails build -platform windows/amd64
-```
-
-**Linux (64-bit):**
-```bash
-wails build -platform linux/amd64
-```
-
-The built application will be in `build/bin/` directory.
-
-## Usage
-
-### Running the Application
-
-By default (no flags), the app starts and prompts you to choose **Host** or **Client** in the UI. You can still force a mode via the `--mode` flag if you prefer CLI control.
-
-#### macOS
-```bash
-# Host mode
-./build/bin/GOproject.app/Contents/MacOS/GOproject --mode host
-
-# Client mode
-./build/bin/GOproject.app/Contents/MacOS/GOproject --mode client
-
-# Prompt for mode (default)
-./build/bin/GOproject.app/Contents/MacOS/GOproject
-```
-
-> Note: The app is not code-signed. On first launch, you may need to bypass Gatekeeper by right-clicking the app → Open (or System Settings → Privacy & Security → Open Anyway). If it was quarantined, clear the flag with `xattr -cr build/bin/GOproject.app`.
-
-#### Windows
-```bash
-# Host mode
-.\build\bin\GOproject.exe --mode host
-
-# Client mode
-.\build\bin\GOproject.exe --mode client
-
-# Prompt for mode (default)
-.\build\bin\GOproject.exe
-```
-
-#### Linux (Not Supported Yet)
-Linux builds are not yet available. Support for Linux will be added in a future release.
-
-### Development Mode
-```bash
-# Host mode
-wails dev --mode host
-
-# Client mode
-wails dev --mode client
-```
-
-### Application Modes
-
-**Host Mode:**
-- Runs the central server
-- Provides REST API on port 8080
-- Manages WebSocket connections
-- Handles clipboard sharing and chat
-
-**Client Mode:**
-- Connects to host servers
-- Discovers hosts via LAN scanning
-- Joins rooms via invitations
-- Shares clipboard and participates in chat
-
-## Project Structure
+## How it fits together
 
 ```
-GoTeamWork/
-├── main.go                 # Application entry point
-├── app.go                  # Core application logic
-├── network.go              # Network utilities and LAN scanning
-├── types.go                # Data structures and types
-├── handlers.go             # HTTP API handlers
-├── sse.go                  # Server-Sent Events implementation
-├── sanitize.go             # Input sanitization utilities
-├── clip.go                 # Clipboard operations
-├── clip_helper/            # Platform-specific clipboard helpers
-├── auth_test.go            # Authentication tests
-├── clipboard_test.go       # Clipboard functionality tests
-├── handlers_test.go        # API handler tests
-├── go.mod                  # Go module file
-├── wails.json              # Wails configuration
-├── frontend/               # React frontend
-│   ├── index.html
-│   ├── package.json
-│   ├── tsconfig.json
-│   ├── vite.config.ts
-│   └── src/
-│       ├── App.tsx
-│       ├── main.tsx
-│       ├── components/
-│       │   ├── HUD.tsx          # Transparent floating HUD
-│       │   ├── HostDashboard.tsx
-│       │   └── ...
-│       └── api/
-├── build/                  # Build output
-├── docs/                   # Documentation
-├── internal/               # Internal packages
-├── test_clip/              # Clipboard test utilities
-└── tests/                  # Test files
+frontend (React)          renders only; calls Go bindings, listens to Wails events
+   │  wailsjs bindings
+internal/app              the desktop app: host, session, rooms, files, clipboard
+   ├── client ──TLS──▶ httpapi + realtime (WebSocket) ──▶ server (rooms, history)
+   ├── secure         TLS identity, pinning, join codes
+   ├── transfer       tar + zstd streaming, compression choice
+   ├── discovery      mDNS + subnet probe
+   └── clipboard, cursor   OS integration
 ```
 
-## API Documentation
+[docs/architecture.md](docs/architecture.md) walks through each package and
+the reasons behind it.
 
-### User Management
-- `POST /api/users` - Create user
-- `GET /api/users` - List users
-- `GET /api/users/{id}` - Get user details
+## Network
 
-### Room Management
-- `GET /api/rooms` - List rooms
-- `POST /api/invite` - Send room invitation
-- `POST /api/invite/accept` - Accept invitation
-- `POST /api/join` - Join room
+The host listens on TCP **47821** (or a random free port if that one is busy)
+and advertises itself over mDNS. If guests can't find the host, allow the app
+through the firewall, or type the address shown on the host panel.
 
-### Authentication
-- JWT-based authentication required for API access
-- Set `JWT_SECRET` environment variable for production
-
-## Configuration
-
-### Environment Variables
-- `JWT_SECRET`: Secret key for JWT token generation (required for production)
-
-### Build Configuration
-Modify `wails.json` for build settings and platform targets.
-
-## Development
-
-### Running Tests
-```bash
-go test ./...
-```
-
-### Test Coverage (2025-12-23)
-- Overall: ~50.2% (from `go test -coverprofile=coverage.out ./...`)
-- Package `GOproject`: 49.4%
-- Package `clip_helper`: 62.2%
-- Package `cmd/lan_scanner`: 37.2%
-
-See [test_coverage.md](test_coverage.md) for function-level coverage and gap details.
-
-Re-run `go test -coverprofile=coverage.out ./...` before release to refresh these numbers.
-
-### Code Signing (macOS)
-```bash
-codesign --force --deep --sign - GOproject.app
-#or
-xattr -crw GOproject.app
-```
-
-### Troubleshooting
-
-#### Common Issues
-
-**Build fails on Windows:**
-- Ensure MinGW-w64 is installed and in PATH
-- Install WebView2 Runtime
-- Run as Administrator if permission issues occur
-
-**Transparent HUD not working:**
-- Ensure `WindowIsTranslucent: true` in `main.go` for Windows builds
-- Check that frontend CSS uses `background: transparent`
-
-**Network connectivity issues:**
-- Ensure firewall allows connections on port 8080
-- Check LAN discovery settings
-
-**Clipboard sharing not working:**
-- On macOS: Grant accessibility permissions
-- On Windows: Ensure proper clipboard permissions
-
-## Security
-
-- Input sanitization implemented
-- JWT authentication for API access
-- No hardcoded secrets in production builds
-- Environment-based configuration
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests if applicable
-5. Submit a pull request
-
-## Support
-
-For issues and questions:
-- Check the [API documentation](docs/ApiMethod.md)
-- Review [design documentation](docs/design.md)
-- Open an issue on GitHub
+The Nunito font is under the SIL Open Font License
+(`frontend/src/assets/fonts/OFL.txt`).

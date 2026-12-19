@@ -1,0 +1,124 @@
+# Security design
+
+GoTeamWork runs on networks you don't control: a café, a school, a shared
+office. The goal is that someone else on the same Wi-Fi can neither read what
+you share nor pretend to be the host, without asking users to deal with
+certificates or accounts.
+
+## Threat model
+
+| Attacker | Can they… | Defence |
+| --- | --- | --- |
+| Passive listener on the LAN | read chats, clipboards, files? | TLS 1.3 on every connection |
+| Fake host advertising the same name over mDNS | trick a guest into joining? | the join code pins the real host's certificate |
+| Active man-in-the-middle | swap certificates? | same pin; the handshake fails before any data is sent |
+| Stranger who finds the host | join without being invited? | needs the 30-bit secret in the join code; after 10 wrong tries in a minute the gate locks |
+| Guest in another room | read your room or download its files? | every request is checked against room membership on the host |
+| Malicious archive | write outside the downloads folder? | the tar reader rejects absolute paths and `..`, skips symlinks and strips setuid/exec bits |
+
+Out of scope: a compromised host computer (the host sees everything by
+design), and attackers outside the LAN (the app only listens locally; there is
+no relay yet).
+
+## The pieces
+
+### 1. Host identity
+
+On first run the host creates an ECDSA P-256 key and a self-signed
+certificate in its config folder (`host-key.pem` is `0600`). The certificate
+is renewed before it expires, but the key stays the same, so the host's
+**fingerprint** (SHA-256 of the public key, the SPKI) never changes. That is
+what guests remember.
+
+Code: `internal/secure/identity.go`.
+
+### 2. The join code
+
+```
+7K3M-Q9XA-2B8F-R4TD
+└──── 50 bits ────┘└ 30 bits ┘
+ fingerprint prefix   secret
+```
+
+16 Crockford base32 characters (no I, L, O or U, so it reads well aloud;
+typing `O` or `l` still works). The first 50 bits are a prefix of the host's
+fingerprint, the last 30 bits are a random secret. The secret survives restarts, so a code you
+handed out keeps working, until the host presses "New code" on the host panel.
+
+When a guest connects, the TLS handshake checks that the host's public key
+hash starts with those 50 bits (`secure.PrefixPin`). A fake host would need a
+key whose hash matches a 50-bit prefix: about 2^50 key generations, far beyond
+what a laptop on the same network can do during a meeting. Only then is the
+secret sent, inside the encrypted channel, to `POST /api/session`.
+
+After the first join, the guest stores the full fingerprint in
+`known-hosts.json` and pins all 256 bits from then on (`secure.ExactPin`).
+
+Code: `internal/secure/joincode.go`, `internal/secure/pin.go`,
+`internal/app/session.go`.
+
+### 3. Guessing the secret
+
+30 bits is about a billion codes. The gate allows 10 wrong codes per minute
+for the whole host, then refuses everything for the rest of that minute.
+Brute force would take, on average, about a hundred years
+(half of 2^30 guesses at 10 per minute).
+
+Known trade-off: because the limit is per host, not per address, someone on
+the LAN could keep the gate locked and stop new people joining (people who
+are already in stay connected). The host can see this as repeated
+"too many wrong codes" messages. A per-address limit was not used because
+addresses on a LAN are easy to change.
+
+### 4. Sessions and permissions
+
+A successful join returns a session token (HS256, signed with a random secret
+created when the host starts, valid 24 hours, algorithm pinned so `none` or
+RS/HS confusion can't be used). Restarting the host invalidates every token.
+Guests rejoin without typing the code again: the host keeps its key and its
+join secret (`join-secret`, `0600`, next to the key) until someone presses
+"New code", and the guest finds a host that moved to another port by asking
+for its key and matching it against the ones it already trusts.
+
+Every API route reads the user from the token, never from the request body.
+Room membership is checked on each read, post, upload and download. Only the
+user who posted a `Files` entry can upload its content. Shared file entries
+carry names and sizes, never the sender's local paths.
+
+Code: `internal/auth`, `internal/httpapi`, `internal/server`.
+
+## Options for pairing (pending decision)
+
+What is built now is **option A**. B and C reuse the same TLS identity and
+pinning code, so switching later changes only the pairing step.
+
+**A. TLS + join code with a fingerprint prefix (built).**
+The guest types 16 characters once. Strong against fake hosts, no extra
+library. Downside: 16 characters is long to read across a room.
+
+**B. Short numeric code with a PAKE (SPAKE2 or CPace).**
+Like Magic Wormhole or AirDrop-style pairing: a 6-digit code, and a
+password-authenticated key exchange proves both sides know it without ever
+sending it. Each wrong guess costs the attacker one online attempt, so 6
+digits is enough. Downside: about 300 lines of crypto glue on top of TLS, and
+the PAKE libraries in Go are less battle-tested than `crypto/tls`.
+
+**C. Trust on first use (TOFU).**
+No code at all for the first connection; the guest remembers the fingerprint
+and warns if it ever changes, like SSH. Easiest to use, but the very first
+connection can be intercepted, which is exactly when the attacker is most
+likely to try on a public network.
+
+### Further reading
+
+- TLS 1.3, RFC 8446: https://www.rfc-editor.org/rfc/rfc8446
+- Public key pinning, OWASP: https://owasp.org/www-community/controls/Certificate_and_Public_Key_Pinning
+- Syncthing device IDs (the same "fingerprint as identity" idea):
+  https://docs.syncthing.net/dev/device-ids.html
+- SPAKE2, RFC 9382: https://www.rfc-editor.org/rfc/rfc9382
+- CPace (CFRG draft): https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/
+- Magic Wormhole, a PAKE-based file transfer tool:
+  https://magic-wormhole.readthedocs.io/
+- Crockford base32: https://www.crockford.com/base32.html
+- Go `crypto/tls` `VerifyConnection` (how the pin is checked):
+  https://pkg.go.dev/crypto/tls#Config

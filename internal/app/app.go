@@ -153,11 +153,15 @@ func (a *App) emit(event string, data any) {
 }
 
 func (a *App) callCtx() (context.Context, context.CancelFunc) {
-	base := a.ctx
-	if base == nil {
-		base = context.Background()
+	return context.WithTimeout(a.baseCtx(), 15*time.Second)
+}
+
+// baseCtx is the app's lifetime context, or Background before Start.
+func (a *App) baseCtx() context.Context {
+	if a.ctx == nil {
+		return context.Background()
 	}
-	return context.WithTimeout(base, 15*time.Second)
+	return a.ctx
 }
 
 // errNotConnected is returned by calls that need a session.
