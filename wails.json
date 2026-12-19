@@ -1,8 +1,8 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
-  "name": "GOproject",
-  "outputfilename": "GOproject",
-  "frontend:install": "npm install",
+  "name": "GoTeamWork",
+  "outputfilename": "GoTeamWork",
+  "frontend:install": "npm ci",
   "frontend:build": "npm run build",
   "frontend:dev:watcher": "npm run dev",
   "frontend:dev:serverUrl": "auto",
@@ -12,8 +12,8 @@
   },
   "info": {
     "companyName": "GoTeamWork",
-    "productName": "GOproject",
-    "productVersion": "1.0.0"
-  },
-  "icon": "go_icons/app_icon.png"
+    "productName": "GoTeamWork",
+    "productVersion": "2.0.0",
+    "comments": "Share clipboards, files and chat on your local network, encrypted."
+  }
 }

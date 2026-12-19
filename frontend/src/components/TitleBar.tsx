@@ -1,45 +1,29 @@
-import React from 'react';
-import { WindowMinimise, WindowToggleMaximise, Quit } from '../../wailsjs/runtime/runtime';
+import { Quit, WindowMinimise, WindowToggleMaximise } from "../../wailsjs/runtime/runtime";
+import { isMac } from "../hooks/shortcuts";
 
-const TitleBar: React.FC = () => {
-  const isMac = typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes('mac');
+interface Props {
+  title: string;
+  status?: { label: string; tone: "ok" | "warn" | "off" };
+}
 
+/** Frameless window title bar. The whole bar drags the window. */
+export default function TitleBar({ title, status }: Props) {
   return (
-    <div className={`title-bar ${isMac ? 'title-bar-mac' : ''}`}>
-      {isMac ? (
-        <div className="mac-header" style={{ WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag' } as React.CSSProperties}>
-          <span className="red" onClick={Quit} />
-          <span className="yellow" onClick={WindowMinimise} />
-          <span className="green" onClick={WindowToggleMaximise} />
-          <div className="mac-title">GoTeamWork</div>
+    <header className="titlebar" style={{ ["--wails-draggable" as string]: "drag" }} onDoubleClick={WindowToggleMaximise}>
+      {/* macOS draws its own traffic lights on the left. */}
+      <div className={isMac ? "titlebar-spacer-mac" : "titlebar-spacer"} />
+      <div className="titlebar-title">
+        <span className="brand-dot" aria-hidden />
+        {title}
+        {status && <span className={`status-pill status-${status.tone}`}>{status.label}</span>}
+      </div>
+      {!isMac && (
+        <div className="window-buttons" style={{ ["--wails-draggable" as string]: "no-drag" }}>
+          <button aria-label="Minimise" onClick={WindowMinimise}>—</button>
+          <button aria-label="Maximise" onClick={WindowToggleMaximise}>▢</button>
+          <button aria-label="Close" className="close" onClick={Quit}>✕</button>
         </div>
-      ) : (
-        <>
-          <div className="title-text">GoTeamWork</div>
-          <div className="title-bar-controls">
-            <button 
-              onClick={WindowMinimise}
-              className="title-btn"
-            >
-              _
-            </button>
-            <button 
-              onClick={WindowToggleMaximise}
-              className="title-btn"
-            >
-              □
-            </button>
-            <button 
-              onClick={Quit}
-              className="title-btn close"
-            >
-              ✕
-            </button>
-          </div>
-        </>
       )}
-    </div>
+    </header>
   );
-};
-
-export default TitleBar;
+}

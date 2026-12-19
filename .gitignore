@@ -2,7 +2,7 @@ build/bin
 node_modules
 frontend/dist
 *.exe
-GOproject
+GoTeamWork
 .DS_Store
 docs/report2.md
 GoTeamWork.dmg

@@ -1,182 +1,142 @@
-import React, { useEffect, useState } from 'react';
-import { hostListUsers, hostListRooms, hostCreateRoom, hostJoinRoom, hostInviteUser, hostRequestJoin } from '../api/wailsBridge';
-import { httpFetchUsers, httpFetchRooms, httpCreateRoom, httpJoinRoom, httpInviteUser, httpRequestJoin } from '../api/httpClient';
-import { User, Room } from '../api/types';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { backend, errorText } from "../api/backend";
+import { useAppEvent, useHostEvent } from "../api/events";
+import type { Room, User } from "../api/types";
+import { useShortcuts } from "../hooks/shortcuts";
+import { useToast } from "./Toasts";
 
-interface LobbyProps {
-  currentUser: { id: string; name: string };
-  onJoinRoom: (room: Room) => void;
-  appMode: 'host' | 'client';
-  onInviteSent?: (expiresAt: number) => void;
+interface Props {
+  me: User;
+  onEnterRoom: (room: Room) => void;
+  onInviteSent: (expiresAt: number, name: string) => void;
 }
 
-const Lobby: React.FC<LobbyProps> = ({ currentUser, onJoinRoom, appMode, onInviteSent }) => {
-  const [users, setUsers] = useState<User[]>([]);
+/** Rooms and people on the host. Updates from events, no polling. */
+export default function Lobby({ me, onEnterRoom, onInviteSent }: Props) {
+  const toast = useToast();
   const [rooms, setRooms] = useState<Room[]>([]);
-  const [newRoomName, setNewRoomName] = useState('');
+  const [users, setUsers] = useState<User[]>([]);
+  const [newRoom, setNewRoom] = useState("");
+  const [requested, setRequested] = useState<Set<string>>(new Set());
+  const createRef = useRef<HTMLInputElement>(null);
 
-  const refreshData = async () => {
+  const refresh = useCallback(async () => {
     try {
-      let u: User[], r: Room[];
-      if (appMode === 'client') {
-        u = await httpFetchUsers();
-        r = await httpFetchRooms();
-      } else {
-        u = await hostListUsers();
-        r = await hostListRooms();
-      }
-      setUsers(u);
+      const [r, u] = await Promise.all([backend.rooms(), backend.users()]);
       setRooms(r);
+      setUsers(u);
     } catch (err) {
-      console.error(err);
+      toast(errorText(err), "error");
     }
-  };
+  }, [toast]);
 
   useEffect(() => {
-    refreshData();
-    const interval = setInterval(refreshData, 2000); // Poll every 2s
-    return () => clearInterval(interval);
-  }, []);
+    void refresh();
+  }, [refresh]);
 
-  const handleCreateRoom = async () => {
-    if (!newRoomName.trim()) return;
+  // Refetch on any change; a burst of events causes one refresh.
+  const timer = useRef<number>();
+  const soon = () => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void refresh(), 120);
+  };
+  useHostEvent(["user_created", "user_online", "user_offline", "room_created", "room_updated", "room_deleted"], soon);
+  useAppEvent("gtw:connection", (s) => s.state === "online" && soon());
+
+  useShortcuts([{ combo: "mod+n", label: "New room", run: () => createRef.current?.focus() }]);
+
+  const create = async (e: FormEvent) => {
+    e.preventDefault();
     try {
-      let room: Room;
-      if (appMode === 'client') {
-        room = await httpCreateRoom(newRoomName);
-      } else {
-        room = await hostCreateRoom(newRoomName);
-      }
-      setNewRoomName('');
-      refreshData();
-      // Auto-join created room (owner joins directly)
-      onJoinRoom(room);
+      const room = await backend.createRoom(newRoom);
+      setNewRoom("");
+      onEnterRoom(room);
     } catch (err) {
-      console.error(err);
+      toast(errorText(err), "error");
     }
   };
 
-  const handleJoinRoom = async (room: Room) => {
-      // If user is owner or already in room, join directly
-      if (room.ownerId === currentUser.id || room.userIds.includes(currentUser.id)) {
-          try {
-              if (appMode === 'client') {
-                 await httpJoinRoom({ roomId: room.id, userId: currentUser.id });
-              } else {
-                 await hostJoinRoom(room.id, currentUser.id);
-              }
-              onJoinRoom(room);
-          } catch (err) {
-              console.error("Failed to join room", err);
-          }
-          return;
-      }
-
-      // Otherwise, request to join
-      try {
-          if (appMode === 'client') {
-              await httpRequestJoin({ roomId: room.id, userId: currentUser.id });
-          } else {
-              await hostRequestJoin(currentUser.id, room.id);
-          }
-          alert("Join request sent to room owner. Please wait for approval.");
-      } catch (err) {
-          console.error("Failed to request join", err);
-          alert("Failed to send join request");
-      }
-  }
-
-  const handleInvite = async (userId: string) => {
+  const enter = async (room: Room) => {
+    const allowed = room.ownerId === me.id || room.approvedUserIds.includes(me.id);
     try {
-      let response;
-      if (appMode === 'client') {
-        response = await httpInviteUser({ 
-            userId: userId, 
-            inviterId: currentUser.id, 
-            message: `Join me!` 
-        });
+      if (allowed) {
+        onEnterRoom(await backend.joinRoom(room.id));
       } else {
-        // hostInviteUser returns string message, not full response object currently in wailsBridge.
-        // We need to update wailsBridge or just assume 30s.
-        // Actually, let's check hostInviteUser in wailsBridge.
-        // If it returns string, we can't get expiresAt.
-        // But for now, let's assume 30s for host mode if we can't get it.
-        await hostInviteUser(userId);
-        // Mock response for host mode
-        response = { expiresAt: Date.now() / 1000 + 30 };
-      }
-      
-      if (onInviteSent && response.expiresAt) {
-          onInviteSent(response.expiresAt);
-      } else {
-          alert("Invitation sent!");
+        await backend.requestJoin(room.id);
+        setRequested((s) => new Set(s).add(room.id));
+        toast(`Asked to join ${room.name}. You'll get in when the owner approves.`, "success");
       }
     } catch (err) {
-      console.error("Failed to invite user", err);
-      alert("Failed to invite user");
+      toast(errorText(err), "error");
     }
   };
+
+  const invite = async (u: User) => {
+    try {
+      const inv = await backend.invite(u.id);
+      onInviteSent(inv.expiresAt, u.name);
+    } catch (err) {
+      toast(errorText(err), "error");
+    }
+  };
+
+  const others = users.filter((u) => u.id !== me.id);
+  const nameOf = (id: string) => users.find((u) => u.id === id)?.name ?? "someone";
 
   return (
-    <div className="lobby-shell">
-      <div className="section-header">
-        <div>
-          <p className="pill" style={{ display: 'inline-block', marginBottom: '6px' }}>Lobby</p>
-          <h2 style={{ margin: 0 }}>Welcome, {currentUser.name}</h2>
+    <div className="lobby">
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Rooms</h2>
+          <form className="inline-form" onSubmit={create}>
+            <input ref={createRef} value={newRoom} onChange={(e) => setNewRoom(e.target.value)} placeholder="New room name" maxLength={64} />
+            <button type="submit" className="primary">Create</button>
+          </form>
         </div>
-        <div className="pill-soft">Users online: {users.length}</div>
-      </div>
-
-      <div className="section-card">
-        <div className="section-header">
-          <h3 style={{ margin: 0 }}>Rooms</h3>
-          <div className="input-inline">
-            <input 
-              value={newRoomName} 
-              onChange={e => setNewRoomName(e.target.value)} 
-              placeholder="New Room Name"
-              className="text-input"
-            />
-            <button onClick={handleCreateRoom} className="primary-btn">Create</button>
-          </div>
-        </div>
-        <div className="list-grid">
-          {rooms.map(r => (
-            <div key={r.id} className="list-item">
-              <div>
-                <div style={{ fontWeight: 700 }}>{r.name}</div>
-                <div className="muted">{r.userIds.length} users</div>
+        <div className="list">
+          {rooms.length === 0 && <p className="empty">No rooms yet. Create one, or invite someone and a room is made for you both.</p>}
+          {rooms.map((r) => {
+            const allowed = r.ownerId === me.id || r.approvedUserIds.includes(me.id);
+            return (
+              <div key={r.id} className="row">
+                <div className="row-main">
+                  <span className="row-title">{r.name}</span>
+                  <span className="muted small">
+                    {r.userIds.length} {r.userIds.length === 1 ? "person" : "people"} · owner {r.ownerId === me.id ? "you" : nameOf(r.ownerId)}
+                  </span>
+                </div>
+                <button className={allowed ? "primary" : "secondary"} onClick={() => void enter(r)} disabled={requested.has(r.id)}>
+                  {allowed ? "Enter" : requested.has(r.id) ? "Asked" : "Ask to join"}
+                </button>
               </div>
-              <button className="secondary-btn" onClick={() => handleJoinRoom(r)}>
-                {r.ownerId === currentUser.id || r.userIds.includes(currentUser.id) ? 'Join' : 'Request to Join'}
-              </button>
-            </div>
-          ))}
-          {rooms.length === 0 && <div className="muted">No rooms yet. Create one to start collaborating.</div>}
+            );
+          })}
         </div>
-      </div>
+      </section>
 
-      <div className="section-card">
-        <div className="section-header">
-          <h3 style={{ margin: 0 }}>Online Users</h3>
+      <section className="panel">
+        <div className="panel-head">
+          <h2>People</h2>
+          <span className="muted small">{others.filter((u) => u.isOnline).length} online</span>
         </div>
-        <div className="list-grid">
-          {users.map(u => (
-            <div key={u.id} className="list-item">
-              <div>
-                <div style={{ fontWeight: 700 }}>{u.name} {u.id === currentUser.id ? '(You)' : ''}</div>
-                <div className="muted">{u.roomId ? 'In Room' : 'Available'}</div>
+        <div className="list">
+          {others.length === 0 && <p className="empty">Nobody else is here yet. Share the host's join code to invite people.</p>}
+          {others.map((u) => (
+            <div key={u.id} className="row">
+              <div className="row-main">
+                <span className="row-title">
+                  <span className={`presence ${u.isOnline ? "on" : ""}`} aria-label={u.isOnline ? "online" : "offline"} />
+                  {u.name}
+                </span>
+                <span className="muted small">{u.roomId ? "In a room" : u.isOnline ? "Available" : "Offline"}</span>
               </div>
-              {u.id !== currentUser.id && !u.roomId && (
-                <button className="secondary-btn" onClick={() => handleInvite(u.id)}>Invite</button>
+              {!u.roomId && u.isOnline && (
+                <button className="secondary" onClick={() => void invite(u)}>Invite</button>
               )}
             </div>
           ))}
-          {users.length === 0 && <div className="muted">No users online.</div>}
         </div>
-      </div>
+      </section>
     </div>
   );
-};
-
-export default Lobby;
+}

@@ -1,122 +1,63 @@
-import React from 'react';
-import gopherOriginal from '../assets/gopher/gopher_original.png';
-import gopherText from '../assets/gopher/gopher_text.png';
-import gopherImage from '../assets/gopher/gopher_image.png';
-import gopherFolder from '../assets/gopher/gopher_folder.png';
-import gopherCarry from '../assets/gopher/gopher-carry.png';
-import { ShareSystemClipboard } from '../../wailsjs/go/main/App';
+import { useEffect, useState } from "react";
+import carry from "../assets/gopher/gopher_carry.webp";
+import fileImg from "../assets/gopher/gopher_folder.webp";
+import imageImg from "../assets/gopher/gopher_image.webp";
+import textImg from "../assets/gopher/gopher_text.webp";
+import { backend, errorText } from "../api/backend";
+import type { ClipboardHint } from "../api/types";
+import { formatCombo, useShortcuts } from "../hooks/shortcuts";
 
-interface HUDProps {
-  onClose: () => void;
-  contentType?: string;
-}
+const art = { text: textImg, image: imageImg, file: fileImg };
 
-const HUD: React.FC<HUDProps> = ({ onClose, contentType = 'text' }) => {
-  const [state, setState] = React.useState<'idle' | 'carry'>('idle');
-  const [showNotification, setShowNotification] = React.useState(false);
+/**
+ * The small window that pops up next to the pointer after a copy.
+ * Click the gopher or press Enter to share; Esc or waiting dismisses it.
+ */
+export default function HUD({ hint, onClose }: { hint: ClipboardHint; onClose: () => void }) {
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [message, setMessage] = useState("");
 
-  // Set body background to transparent when HUD mounts
-  React.useEffect(() => {
-    document.body.style.background = 'transparent';
-    return () => {
-      document.body.style.background = ''; // Reset on unmount
-    };
-  }, []);
+  useEffect(() => {
+    if (state !== "idle") return;
+    const t = window.setTimeout(onClose, 5000);
+    return () => window.clearTimeout(t);
+  }, [state, onClose, hint]);
 
-  // Auto-hide after 5 seconds
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
-      onClose();
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, [onClose]);
-
-  const getIconForContentType = (type: string, state: 'idle' | 'carry') => {
-    if (state === 'carry') return gopherCarry;
-    
-    switch (type) {
-      case 'text': return gopherText;
-      case 'image': return gopherImage;
-      case 'file': return gopherFolder;
-      default: return gopherOriginal;
+  const share = async () => {
+    if (state !== "idle") return;
+    setState("sending");
+    try {
+      await backend.shareClipboard();
+      setState("sent");
+      window.setTimeout(onClose, 900);
+    } catch (err) {
+      setMessage(errorText(err));
+      setState("error");
+      window.setTimeout(onClose, 2500);
     }
   };
 
-  const handleClick = async () => {
-    if (state === 'idle') {
-      try {
-        console.log("Sharing system clipboard...");
-        setState('carry');
-        await ShareSystemClipboard();
-        console.log("ShareSystemClipboard done");
-        
-        // Show notification
-        setShowNotification(true);
-        setTimeout(() => setShowNotification(false), 2000);
-        
-        // Close after a brief delay to show the notification
-        setTimeout(() => onClose(), 1000);
-      } catch (err) {
-        console.error("Error sharing clipboard:", err);
-        onClose();
-      }
-    } else {
-        onClose();
-    }
-  };
+  useShortcuts([
+    { combo: "enter", label: "Share", run: () => void share() },
+    { combo: "escape", label: "Dismiss", run: onClose },
+  ]);
 
   return (
-    <div 
-      onMouseDown={onClose}
-      style={{ 
-        position: 'fixed',
-        inset: 0,
-        width: '100%', 
-        height: '100%', 
-        display: 'flex', 
-        justifyContent: 'center', 
-        alignItems: 'center', 
-        pointerEvents: 'auto',
-        background: 'transparent',
-        zIndex: 9999,
-        // WebkitAppRegion: 'drag', // Allow dragging
-      }}>
-      <img 
-        src={getIconForContentType(contentType, state)} 
-        alt="Gopher" 
-        style={{ width: '80px', cursor: 'pointer', marginLeft: '200px', WebkitAppRegion: 'no-drag', opacity: 0.9 } as React.CSSProperties} 
-        onMouseDown={(e) => e.stopPropagation()}
-        onClick={handleClick}
-      />
-      
-      {/* Item shared notification */}
-      {showNotification && (
-        <div style={{
-          position: 'absolute',
-          top: '50%',
-          left: '50%',
-          transform: 'translate(-50%, -50%)',
-          background: 'rgba(0, 0, 0, 0.8)',
-          color: 'white',
-          padding: '8px 16px',
-          borderRadius: '4px',
-          fontSize: '14px',
-          fontWeight: 'bold',
-          zIndex: 10000,
-          animation: 'fadeIn 0.3s ease-in-out'
-        }}>
-          Item shared!
-        </div>
-      )}
-      
-      <style>{`
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translate(-50%, -60%); }
-          to { opacity: 1; transform: translate(-50%, -50%); }
-        }
-      `}</style>
+    <div className="hud" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <button className={`hud-gopher ${state}`} onClick={() => void share()} aria-label="Share what you copied" autoFocus>
+        <img src={state === "idle" ? art[hint.kind] ?? textImg : carry} alt="" draggable={false} />
+      </button>
+      <div className="hud-caption">
+        {state === "idle" && (
+          <>
+            <span className="hud-preview">{hint.preview || "Clipboard"}</span>
+            <span className="muted small">Click or {formatCombo("enter")} to share · {formatCombo("escape")} to dismiss</span>
+          </>
+        )}
+        {state === "sending" && <span>Sharing…</span>}
+        {state === "sent" && <span className="ok-text">Shared</span>}
+        {state === "error" && <span className="error-text">{message}</span>}
+      </div>
     </div>
   );
-};
-
-export default HUD;
+}
