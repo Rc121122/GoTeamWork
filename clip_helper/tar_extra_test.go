@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -51,12 +50,20 @@ func TestTarPathsFast(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := TarPathsFast([]string{filePath}, &buf); err == nil {
-		if buf.Len() == 0 {
-			t.Fatalf("expected tar data from TarPathsFast")
-		}
-	} else if err != nil && !strings.Contains(err.Error(), "file already exists") {
-		t.Fatalf("unexpected TarPathsFast error: %v", err)
+	if err := TarPathsFast([]string{filePath}, &buf); err != nil {
+		t.Fatalf("TarPathsFast error: %v", err)
+	}
+	tr := tar.NewReader(&buf)
+	hdr, err := tr.Next()
+	if err != nil {
+		t.Fatalf("tar read error: %v", err)
+	}
+	if hdr.Name != "fast.txt" {
+		t.Fatalf("unexpected entry name %q", hdr.Name)
+	}
+	data, _ := io.ReadAll(tr)
+	if string(data) != "fast" {
+		t.Fatalf("unexpected tar content %q", data)
 	}
 }
 

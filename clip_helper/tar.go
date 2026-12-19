@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/mholt/archiver/v3"
 )
 
 // ProgressCallback is called during archiving to report progress
@@ -113,28 +111,16 @@ func addPathToTarWithProgress(tw *tar.Writer, srcPath string, progress ProgressC
 	})
 }
 
-// TarPathsFast uses a high-performance third-party library for potentially faster archiving
+// TarPathsFast is kept for callers of the old API. It used mholt/archiver/v3,
+// which is archived upstream, and it never worked: it created a temp file and
+// then asked archiver to write to that same path, which archiver refuses
+// ("file already exists"). The standard-library streaming path below is also
+// faster for this job because it writes straight to the destination instead of
+// writing a temp file and copying it again.
+//
+// Deprecated: use TarPaths or TarPathsWithProgress.
 func TarPathsFast(paths []string, writer io.Writer) error {
-	// Create a temporary file for the archiver
-	tmpFile, err := os.CreateTemp("", "fast_tar_*.tar")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmpFile.Name())
-	defer tmpFile.Close()
-
-	// Create a tar archiver without compression for maximum speed
-	tarArchiver := archiver.NewTar()
-
-	// Archive to temp file
-	if err := tarArchiver.Archive(paths, tmpFile.Name()); err != nil {
-		return err
-	}
-
-	// Copy the result to the writer
-	tmpFile.Seek(0, 0)
-	_, err = io.Copy(writer, tmpFile)
-	return err
+	return TarPathsWithProgress(paths, writer, nil)
 }
 
 // progressWriter wraps a writer to report progress
