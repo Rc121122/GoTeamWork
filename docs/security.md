@@ -87,12 +87,12 @@ carry names and sizes, never the sender's local paths.
 
 Code: `internal/auth`, `internal/httpapi`, `internal/server`.
 
-## Options for pairing (pending decision)
+## Pairing options
 
-What is built now is **option A**. B and C reuse the same TLS identity and
-pinning code, so switching later changes only the pairing step.
+**Option A is the chosen design.** B and C were considered; they would reuse
+the same TLS identity and pinning code, so only the pairing step would change.
 
-**A. TLS + join code with a fingerprint prefix (built).**
+**A. TLS + join code with a fingerprint prefix (chosen, built).**
 The guest types 16 characters once. Strong against fake hosts, no extra
 library. Downside: 16 characters is long to read across a room.
 
