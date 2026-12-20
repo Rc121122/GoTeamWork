@@ -1,9 +1,6 @@
 // Package archive packs shared files and folders into a tar stream and unpacks
-// them safely on the receiving side.
-//
-// Tar is used without compression on purpose: most shared payloads (images,
-// videos, zips) are already compressed, and on a LAN the CPU time spent
-// compressing costs more than the bytes it saves.
+// them safely on the receiving side. Compression is layered on top by the
+// transfer package.
 package archive
 
 import (
@@ -15,46 +12,70 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
-// bufferSize is used for both the tar writer and per-file reads. 1 MiB keeps
-// syscalls cheap without holding hundreds of megabytes per transfer.
+// bufferSize is used for the tar writer and for file copies. 1 MiB keeps
+// syscalls cheap without holding much memory per transfer.
 const bufferSize = 1 << 20
 
 // ProgressCallback reports archiving progress. totalBytes is 0 when unknown.
 type ProgressCallback func(processedBytes int64, totalBytes int64, currentFile string)
 
-// TarPaths archives files and directories into an uncompressed tar stream.
-func TarPaths(paths []string, w io.Writer) error {
-	return TarPathsWithProgress(paths, w, nil)
+// TarOptions adjusts WriteTar.
+type TarOptions struct {
+	// Progress is called at most every 100ms.
+	Progress ProgressCallback
+	// BeforeFile is called with each file's path just before its content is
+	// written, so a compressing writer can tell what is coming. When set,
+	// WriteTar does not buffer, so the call lines up with the bytes; the
+	// writer is expected to buffer itself.
+	BeforeFile func(path string)
 }
 
-// TarPathsWithProgress archives like TarPaths and reports progress at most
-// every 100ms. Each top-level path keeps its own base name inside the archive,
-// so sharing "/a/photos" produces entries under "photos/".
+// TarPaths archives files and directories into an uncompressed tar stream.
+func TarPaths(paths []string, w io.Writer) error {
+	return WriteTar(w, paths, TarOptions{})
+}
+
+// TarPathsWithProgress is TarPaths with a progress callback.
+func TarPathsWithProgress(paths []string, w io.Writer, progress ProgressCallback) error {
+	return WriteTar(w, paths, TarOptions{Progress: progress})
+}
+
+// WriteTar archives paths into w. Each top-level path keeps its own base name
+// inside the archive, so sharing "/a/photos" produces entries under "photos/".
 //
 // Only regular files and directories are archived. Symlinks, sockets and
 // devices are skipped: following a symlink could leak files outside the
 // folder the user chose, and the receiver could not recreate the others.
-func TarPathsWithProgress(paths []string, w io.Writer, progress ProgressCallback) error {
-	bw := bufio.NewWriterSize(w, bufferSize)
-	tw := tar.NewWriter(bw)
-	tracker := &progressTracker{cb: progress}
+func WriteTar(w io.Writer, paths []string, opt TarOptions) error {
+	var bw *bufio.Writer
+	if opt.BeforeFile == nil {
+		bw = bufio.NewWriterSize(w, bufferSize)
+		w = bw
+	}
+	tw := tar.NewWriter(w)
+	tracker := &progressTracker{cb: opt.Progress, buf: make([]byte, bufferSize)}
 
 	for _, p := range paths {
-		if err := addPath(tw, p, tracker); err != nil {
+		if err := addPath(tw, p, tracker, opt.BeforeFile); err != nil {
 			return err
 		}
 	}
 	if err := tw.Close(); err != nil {
 		return err
 	}
-	return bw.Flush()
+	if bw != nil {
+		return bw.Flush()
+	}
+	return nil
 }
 
-func addPath(tw *tar.Writer, srcPath string, tracker *progressTracker) error {
+func addPath(tw *tar.Writer, srcPath string, tracker *progressTracker, before func(string)) error {
 	baseDir := filepath.Dir(filepath.Clean(srcPath))
 
 	return filepath.WalkDir(srcPath, func(path string, d fs.DirEntry, err error) error {
@@ -95,12 +116,22 @@ func addPath(tw *tar.Writer, srcPath string, tracker *progressTracker) error {
 		}
 		defer f.Close()
 		tracker.file = filepath.Base(path)
-		_, err = io.Copy(tracker.wrap(tw), bufio.NewReaderSize(f, bufferSize))
+		if before != nil {
+			before(path)
+		}
+		// One buffer for every file. Allocating a fresh buffer per file
+		// made the garbage collector run every couple of files in folders
+		// with thousands of small files.
+		_, err = io.CopyBuffer(tracker.wrap(tw), onlyReader{f}, tracker.buf)
 		return err
 	})
 }
 
+// onlyReader hides os.File's WriteTo so io.CopyBuffer uses our buffer.
+type onlyReader struct{ io.Reader }
+
 type progressTracker struct {
+	buf   []byte
 	cb    ProgressCallback
 	total int64
 	last  time.Time
@@ -130,6 +161,13 @@ func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 // the destination directory ("zip slip").
 var ErrUnsafePath = errors.New("archive entry escapes destination")
 
+// Files up to this size are read into memory and written by a pool of
+// goroutines. Creating a file costs far more than writing a few kilobytes,
+// most of all on Windows and macOS where antivirus and indexing hook every
+// create, so overlapping the creates is what speeds up folders of many
+// small files. Larger files are written in place, in order.
+const smallFile = 256 << 10
+
 // ExtractTar unpacks an uncompressed tar stream into dest and returns the
 // top-level paths it created. Entries that try to escape dest and absolute
 // paths are rejected; symlinks and special files are skipped. The archive
@@ -143,11 +181,93 @@ func ExtractTar(r io.Reader, dest string) ([]string, error) {
 		return nil, err
 	}
 
-	tr := tar.NewReader(r)
+	x := newExtractor(dest)
+	top, err := x.run(tar.NewReader(r))
+	if werr := x.wait(); err == nil {
+		err = werr
+	}
+	return top, err
+}
+
+type smallJob struct {
+	path string
+	perm fs.FileMode
+	data []byte
+}
+
+type extractor struct {
+	dest string
+	dirs map[string]bool // directories already created
+	jobs chan smallJob
+	wg   sync.WaitGroup
+	pool sync.Pool
+
+	mu  sync.Mutex
+	err error
+}
+
+func newExtractor(dest string) *extractor {
+	x := &extractor{dest: dest, dirs: map[string]bool{dest: true}, jobs: make(chan smallJob, 64)}
+	x.pool.New = func() any { b := make([]byte, 0, smallFile); return &b }
+	n := min(max(runtime.GOMAXPROCS(0)*2, 4), 16)
+	x.wg.Add(n)
+	for range n {
+		go func() {
+			defer x.wg.Done()
+			for j := range x.jobs {
+				if x.failed() == nil {
+					if err := writeBytes(j.path, j.data, j.perm); err != nil {
+						x.setErr(err)
+					}
+				}
+				b := j.data[:0]
+				x.pool.Put(&b)
+			}
+		}()
+	}
+	return x
+}
+
+func (x *extractor) setErr(err error) {
+	x.mu.Lock()
+	if x.err == nil {
+		x.err = err
+	}
+	x.mu.Unlock()
+}
+
+func (x *extractor) failed() error {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.err
+}
+
+func (x *extractor) wait() error {
+	close(x.jobs)
+	x.wg.Wait()
+	return x.failed()
+}
+
+func (x *extractor) mkdir(dir string) error {
+	if x.dirs[dir] {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	x.dirs[dir] = true
+	return nil
+}
+
+func (x *extractor) run(tr *tar.Reader) ([]string, error) {
 	seen := map[string]bool{}
 	var top []string
+	copyBuf := make([]byte, bufferSize)
 
 	for {
+		if err := x.failed(); err != nil {
+			return top, err
+		}
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			return top, nil
@@ -160,44 +280,65 @@ func ExtractTar(r io.Reader, dest string) ([]string, error) {
 		if filepath.IsAbs(name) || strings.HasPrefix(hdr.Name, "/") {
 			return top, fmt.Errorf("%w: %q", ErrUnsafePath, hdr.Name)
 		}
-		target := filepath.Join(dest, name)
-		if target != dest && !strings.HasPrefix(target, dest+string(os.PathSeparator)) {
+		target := filepath.Join(x.dest, name)
+		if target != x.dest && !strings.HasPrefix(target, x.dest+string(os.PathSeparator)) {
 			return top, fmt.Errorf("%w: %q", ErrUnsafePath, hdr.Name)
 		}
 
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
+			if err := x.mkdir(target); err != nil {
 				return top, err
 			}
 		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			if err := x.mkdir(filepath.Dir(target)); err != nil {
 				return top, err
 			}
-			if err := writeFile(target, tr, hdr.FileInfo().Mode().Perm()); err != nil {
+			perm := hdr.FileInfo().Mode().Perm()
+			if hdr.Size <= smallFile {
+				buf := (*x.pool.Get().(*[]byte))[:hdr.Size]
+				if _, err := io.ReadFull(tr, buf); err != nil {
+					return top, err
+				}
+				x.jobs <- smallJob{path: target, perm: perm, data: buf}
+			} else if err := writeFile(target, tr, perm, copyBuf); err != nil {
 				return top, err
 			}
 		default:
 			continue // symlinks, hard links and devices are not recreated
 		}
 
-		rel, _ := filepath.Rel(dest, target)
+		rel, _ := filepath.Rel(x.dest, target)
 		first := strings.Split(filepath.ToSlash(rel), "/")[0]
 		if first != "" && first != "." && !seen[first] {
 			seen[first] = true
-			top = append(top, filepath.Join(dest, first))
+			top = append(top, filepath.Join(x.dest, first))
 		}
 	}
 }
 
-func writeFile(path string, r io.Reader, perm fs.FileMode) error {
-	// Never keep execute or setuid bits from a remote archive.
-	perm = (perm & 0o666) | 0o600
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+// safePerm keeps read/write bits only: never execute or setuid bits from a
+// remote archive.
+func safePerm(perm fs.FileMode) fs.FileMode { return (perm & 0o666) | 0o600 }
+
+func writeFile(path string, r io.Reader, perm fs.FileMode, buf []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, safePerm(perm))
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(f, r); err != nil {
+	if _, err := io.CopyBuffer(f, onlyReader{r}, buf); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func writeBytes(path string, data []byte, perm fs.FileMode) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, safePerm(perm))
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
 		f.Close()
 		return err
 	}

@@ -161,7 +161,7 @@ type Files struct {
 	TotalSize int64       `json:"totalSize"`
 	Status    FileStatus  `json:"status"`
 	Error     string      `json:"error,omitempty"`
-	// Encoding is how the stored stream is compressed ("zstd" or ""), and
+	// Encoding is how the stored stream is encoded ("frames" or ""), and
 	// StoredSize its size on the host. Both are set by the host on upload.
 	Encoding   string `json:"encoding,omitempty"`
 	StoredSize int64  `json:"storedSize,omitempty"`

@@ -1,5 +1,6 @@
 // Package transfer moves shared files between machines as one stream:
-// a tar of the chosen files and folders, compressed with zstd when that helps.
+// a tar of the chosen files and folders, cut into frames that are each
+// compressed with zstd or sent raw (see frames.go).
 //
 // Why this design:
 //
@@ -8,12 +9,10 @@
 //     each byte is read once and written once. The old code copied files to a
 //     temp folder, archived them into a second temp file, then uploaded.
 //   - zstd instead of gzip. On a gigabit LAN (about 110 MB/s) gzip is slower
-//     than the wire, so it makes transfers slower. zstd at its fastest level
-//     runs several times faster than the wire on one core and still shrinks
-//     text, code and documents a lot.
-//   - Skip compression when it cannot help. Photos, videos and archives are
-//     already compressed; if every file is such a type the stream goes out
-//     uncompressed and no CPU is spent.
+//     than the wire, so it makes transfers slower. zstd at its fast levels
+//     outruns the wire and still shrinks text, code and documents 3 to 4x.
+//   - Compress only what can shrink, on every core, and only as hard as the
+//     network makes worthwhile. See frames.go.
 //   - The host never recompresses. It stores the stream as uploaded and
 //     serves it as is, so a share costs the host only disk I/O.
 package transfer
@@ -26,20 +25,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
-
-	"github.com/klauspost/compress/zstd"
 
 	"github.com/Rc121122/GoTeamWork/internal/archive"
 	"github.com/Rc121122/GoTeamWork/internal/model"
 )
 
-// Encodings of a transfer stream.
-const (
-	Identity = ""     // plain tar
-	Zstd     = "zstd" // tar compressed with zstd
-)
+// Identity is the encoding of a plain tar stream. The app sends Frames;
+// Identity remains for tests and tools.
+const Identity = ""
 
 // Progress reports bytes processed so far and the expected total (0 when
 // unknown). It is called at most every 100ms.
@@ -85,46 +79,30 @@ func Scan(paths []string) ([]model.FileEntry, int64, error) {
 }
 
 // compressedExt lists formats that are already compressed; zstd would only
-// burn CPU on them.
+// burn CPU on them. Anything not listed is tried, and a quick trial
+// compression catches what this list misses.
 var compressedExt = map[string]bool{
 	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".heic": true, ".avif": true,
 	".mp4": true, ".mov": true, ".mkv": true, ".webm": true, ".avi": true, ".m4v": true,
 	".mp3": true, ".m4a": true, ".aac": true, ".ogg": true, ".opus": true, ".flac": true,
 	".zip": true, ".gz": true, ".tgz": true, ".bz2": true, ".xz": true, ".zst": true, ".7z": true, ".rar": true,
 	".dmg": true, ".pkg": true, ".apk": true, ".jar": true, ".docx": true, ".xlsx": true, ".pptx": true,
-	".pdf": true,
+	".pdf": true, ".woff": true, ".woff2": true,
 }
 
-// ChooseEncoding returns Identity when at least 90% of the bytes are in
-// formats that are already compressed, and Zstd otherwise.
-func ChooseEncoding(paths []string) string {
-	var compressed, total int64
-	count := func(path string, size int64) {
-		total += size
-		if compressedExt[strings.ToLower(filepath.Ext(path))] {
-			compressed += size
-		}
-	}
-	for _, p := range paths {
-		_ = filepath.WalkDir(p, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || !d.Type().IsRegular() {
-				return nil
-			}
-			if fi, err := d.Info(); err == nil {
-				count(path, fi.Size())
-			}
-			return nil
-		})
-	}
-	if total > 0 && compressed*10 >= total*9 {
-		return Identity
-	}
-	return Zstd
+// worthCompressing guesses from the name whether a file can shrink.
+func worthCompressing(path string) bool {
+	return !compressedExt[strings.ToLower(filepath.Ext(path))]
 }
 
-// Pack writes paths to w as a tar stream with the given encoding. total is
-// only used for progress reports and may be 0.
+// Pack writes paths to w as a tar stream with the given encoding (Frames
+// or Identity). total is only used for progress reports and may be 0.
 func Pack(ctx context.Context, w io.Writer, paths []string, encoding string, total int64, progress Progress) error {
+	return PackWith(ctx, w, paths, encoding, total, progress, FrameOptions{})
+}
+
+// PackWith is Pack with frame options, for benchmarks and tests.
+func PackWith(ctx context.Context, w io.Writer, paths []string, encoding string, total int64, progress Progress, opt FrameOptions) error {
 	var cb archive.ProgressCallback
 	if progress != nil {
 		cb = func(done, _ int64, _ string) { progress(done, total) }
@@ -134,43 +112,39 @@ func Pack(ctx context.Context, w io.Writer, paths []string, encoding string, tot
 	switch encoding {
 	case Identity:
 		return archive.TarPathsWithProgress(paths, w, cb)
-	case Zstd:
-		enc, err := zstd.NewWriter(w,
-			zstd.WithEncoderLevel(zstd.SpeedFastest),
-			zstd.WithEncoderConcurrency(runtime.GOMAXPROCS(0)),
-			zstd.WithEncoderCRC(true), // detect corruption on the receiver
-		)
+	case Frames:
+		fw, err := NewFrameWriter(w, opt)
 		if err != nil {
 			return err
 		}
-		if err := archive.TarPathsWithProgress(paths, enc, cb); err != nil {
-			enc.Close()
-			return err
+		err = archive.WriteTar(fw, paths, archive.TarOptions{
+			Progress:   cb,
+			BeforeFile: func(path string) { fw.Hint(worthCompressing(path)) },
+		})
+		if cerr := fw.Close(); err == nil {
+			err = cerr
 		}
-		return enc.Close()
+		return err
 	default:
 		return fmt.Errorf("unknown encoding %q", encoding)
 	}
 }
 
-// maxWindow caps the decoder's memory use against hostile streams. Our own
-// encoder at SpeedFastest uses a much smaller window.
-const maxWindow = 64 << 20
-
 // Unpack reads a stream written by Pack and extracts it into dest, returning
-// the top-level paths it created. total is only used for progress reports.
+// the top-level paths it created. Progress counts bytes of the unpacked tar
+// stream against total, so it is the same whatever the encoding.
 func Unpack(ctx context.Context, r io.Reader, encoding, dest string, total int64, progress Progress) ([]string, error) {
-	r = &countingReader{r: ctxReader{ctx, r}, total: total, progress: progress}
+	r = ctxReader{ctx, r}
 	switch encoding {
 	case Identity:
-		return archive.ExtractTar(r, dest)
-	case Zstd:
-		dec, err := zstd.NewReader(r, zstd.WithDecoderMaxWindow(maxWindow), zstd.WithDecoderConcurrency(0))
+		return archive.ExtractTar(&countingReader{r: r, total: total, progress: progress}, dest)
+	case Frames:
+		fr, err := NewFrameReader(r, 0)
 		if err != nil {
 			return nil, err
 		}
-		defer dec.Close()
-		return archive.ExtractTar(dec, dest)
+		defer fr.Close()
+		return archive.ExtractTar(&countingReader{r: fr, total: total, progress: progress}, dest)
 	default:
 		return nil, fmt.Errorf("unknown encoding %q", encoding)
 	}
@@ -200,8 +174,7 @@ func (c ctxReader) Read(p []byte) (int, error) {
 	return c.r.Read(p)
 }
 
-// countingReader reports progress on the bytes read from the network, which
-// is what the user waits for.
+// countingReader reports progress on the bytes it passes on.
 type countingReader struct {
 	r        io.Reader
 	done     int64

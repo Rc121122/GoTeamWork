@@ -97,7 +97,7 @@ func TestNormalizeTrustsContentNotSender(t *testing.T) {
 	}
 	f := &Files{
 		Entries:   []FileEntry{{Name: "a", Size: 2}, {Name: "b", Size: 3, Dir: true}},
-		TotalSize: 1, Status: FileReady, Encoding: "zstd", StoredSize: 99,
+		TotalSize: 1, Status: FileReady, Encoding: "frames", StoredSize: 99,
 	}
 	if err := f.Normalize(); err != nil {
 		t.Fatal(err)

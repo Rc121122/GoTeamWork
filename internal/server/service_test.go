@@ -378,12 +378,12 @@ func TestFileContentLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := f.svc.AttachContent(a.ID, e.ID, Content{Path: "/store/1", Encoding: "zstd", Size: 7})
+	got, err := f.svc.AttachContent(a.ID, e.ID, Content{Path: "/store/1", Encoding: "frames", Size: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
 	gf := got.Body.(*model.Files)
-	if gf.Status != model.FileReady || gf.Encoding != "zstd" || gf.StoredSize != 7 {
+	if gf.Status != model.FileReady || gf.Encoding != "frames" || gf.StoredSize != 7 {
 		t.Fatalf("after attach: %+v", gf)
 	}
 	upd := f.rec.last(t, model.EventEntryUpdated)

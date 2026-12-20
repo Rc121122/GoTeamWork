@@ -127,7 +127,7 @@ func (a *App) upload(c *client.Client, entryID string, paths []string, total int
 	}
 	defer done()
 
-	enc := transfer.ChooseEncoding(paths)
+	enc := transfer.Frames
 	pr, pw := io.Pipe()
 	go func() {
 		pw.CloseWithError(transfer.Pack(ctx, pw, paths, enc, total, a.progressEmitter(base)))
@@ -185,7 +185,7 @@ func (a *App) Download(entryID string) ([]string, error) {
 		return fail(friendly(err, s.address))
 	}
 	defer dl.Close()
-	base.Total = dl.Size
+	base.Total = dl.RawSize
 
 	// Unpack into a private staging folder first, then move the finished
 	// items into place, so a failed download never leaves partial files
@@ -199,7 +199,7 @@ func (a *App) Download(entryID string) ([]string, error) {
 	}
 	defer os.RemoveAll(staging)
 
-	top, err := transfer.Unpack(ctx, dl, dl.Encoding, staging, dl.Size, a.progressEmitter(base))
+	top, err := transfer.Unpack(ctx, dl, dl.Encoding, staging, dl.RawSize, a.progressEmitter(base))
 	if err != nil {
 		return fail(err)
 	}
@@ -212,7 +212,7 @@ func (a *App) Download(entryID string) ([]string, error) {
 		saved = append(saved, dest)
 	}
 	st := base
-	st.State, st.Done, st.Paths = "done", dl.Size, saved
+	st.State, st.Done, st.Paths = "done", dl.RawSize, saved
 	a.emit(EventTransfer, st)
 	return saved, nil
 }

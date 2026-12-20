@@ -102,23 +102,75 @@ transfers so the UI can show progress and cancel.
 
 1. The user drops a folder. Wails gives Go the real path
    (`runtime.OnFileDrop`).
-2. `transfer.Scan` lists the files and totals the size. `ChooseEncoding`
-   picks `zstd` unless 90%+ of the bytes are already compressed formats.
-3. The guest posts a `Files` entry (names and sizes only, never local paths).
-   Everyone in the room sees it as "pending".
-4. A goroutine streams tar → zstd → `io.Pipe` → HTTPS `PUT`. Nothing is
+2. `transfer.Scan` lists the files and totals the size. The guest posts a
+   `Files` entry (names and sizes only, never local paths), and everyone in
+   the room sees it at once.
+3. A goroutine streams tar → frames → `io.Pipe` → HTTPS `PUT`. Nothing is
    written to a temp archive on the sender.
-5. The host writes the stream to disk as-is and marks the entry "ready".
-6. A receiver downloads the stream and unpacks it into a staging folder,
-   then renames it into `~/Downloads/GoTeamWork`, adding " (2)" if the name
-   is taken.
+4. The host writes the stream to disk as it arrives. A receiver can press
+   **Download now** straight away: the host streams the same file to them
+   while it is still growing (`internal/httpapi/live.go`). When the upload
+   ends the entry turns "ready" and later downloads read the stored copy.
+5. The receiver decodes frames on every core, unpacks into a staging folder
+   (small files are written by a pool of goroutines), then renames the result
+   into `~/Downloads/GoTeamWork`, adding " (2)" if the name is taken.
 
 The host never decompresses anything, so its CPU stays idle during big
-transfers. Benchmarks in `internal/transfer` (zstd fastest level): about
-850 MB/s on text-like data, and pass-through for already compressed files.
+transfers.
 
-Further reading: the zstd format (RFC 8878), and
-https://github.com/klauspost/compress/tree/master/zstd for the Go encoder.
+### The frames encoding
+
+The first version sent one zstd stream. Measuring it showed three problems,
+and `internal/transfer/frames.go` answers each:
+
+| Problem | Fix |
+| --- | --- |
+| One zstd stream uses one core to compress and one to decompress | 1 MiB chunks, each its own zstd frame, compressed and decompressed in parallel |
+| A folder with code and a video got compressed end to end, video included | each chunk is compressed or sent raw; file names flag media and archives, and a 32 KB trial compression catches the rest |
+| On slow Wi-Fi the CPU sat idle while the network was full | the sender raises the zstd level while finished chunks are queuing for the network, and drops back when the CPU falls behind (like `zstd --adapt`) |
+
+Measuring also found that packing a folder of 12,000 small files spent most
+of its time in the garbage collector, because every file got a fresh 1 MiB
+read buffer. One shared buffer cut packing it as plain tar from 7.5 s of CPU
+to 0.15 s.
+
+### Measurements
+
+Linux, 4 cores, files in the page cache. "Before" is the first version of
+this rewrite; times are from start of packing to the last file written on the
+receiver, over one link of the given speed.
+
+| Data | Before @110 MB/s | After @110 MB/s | Before @25 MB/s | After @25 MB/s |
+| --- | --- | --- | --- | --- |
+| Go source tree, 12k files, 163 MB | 1.88 s | 0.33 s | 1.82 s | 1.37 s |
+| Project folder + 300 MB video | 3.97 s | 3.18 s | 14.2 s | 13.9 s |
+| 400 MB log file | 1.37 s | 1.02 s | 4.39 s | 4.43 s |
+| 300 MB of libraries | 1.01 s | 0.87 s | 3.92 s | 3.75 s |
+| 600 MB of video | 5.72 s | 5.72 s | 25.2 s | 25.2 s |
+
+Through the host, sharer and receiver each on 25 MB/s, waiting for the upload
+before downloading (before) versus downloading live (after):
+
+| Data | Before | After |
+| --- | --- | --- |
+| Go source tree | 2.73 s | 1.37 s |
+| 400 MB log file | 8.85 s | 4.42 s |
+| Project folder + video | 27.9 s | 13.96 s |
+
+To run them yourself:
+
+```bash
+go test -tags xferbench -run TestXferBench -v -timeout 1h ./internal/transfer -args -data DIR -bw 25,110
+go test -tags xferbench -run TestRelayBench -v -timeout 1h ./internal/httpapi -args -data DIR -bw 25
+```
+
+Each subfolder of `DIR` is one dataset. The video rows show the limit: data
+that is already compressed only moves as fast as the network.
+
+Further reading: the zstd format (RFC 8878); the klauspost/compress encoder,
+https://github.com/klauspost/compress/tree/master/zstd; pzstd and zstdmt,
+which split input into independent frames for the same reason; and the Go
+GC guide, https://go.dev/doc/gc-guide, for why short-lived 1 MiB buffers hurt.
 
 ## Discovery
 

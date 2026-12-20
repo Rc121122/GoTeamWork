@@ -43,21 +43,8 @@ func TestScan(t *testing.T) {
 	}
 }
 
-func TestChooseEncoding(t *testing.T) {
-	src := t.TempDir()
-	write(t, filepath.Join(src, "movie.mp4"), make([]byte, 1000))
-	write(t, filepath.Join(src, "notes.txt"), make([]byte, 50))
-	if got := ChooseEncoding([]string{filepath.Join(src, "movie.mp4"), filepath.Join(src, "notes.txt")}); got != Identity {
-		t.Fatalf("mostly video: got %q", got)
-	}
-	write(t, filepath.Join(src, "big.log"), make([]byte, 1000))
-	if got := ChooseEncoding([]string{src}); got != Zstd {
-		t.Fatalf("half text: got %q", got)
-	}
-}
-
 func TestRoundTrip(t *testing.T) {
-	for _, enc := range []string{Identity, Zstd} {
+	for _, enc := range []string{Identity, Frames} {
 		t.Run("enc="+enc, func(t *testing.T) {
 			src := t.TempDir()
 			text := []byte(strings.Repeat("GoTeamWork shares text well. ", 2000))
@@ -77,8 +64,8 @@ func TestRoundTrip(t *testing.T) {
 			if packed == 0 {
 				t.Fatal("no pack progress reported")
 			}
-			if enc == Zstd && wire.Len() > len(text)+len(random) {
-				t.Fatalf("zstd stream %d bytes is not smaller than input", wire.Len())
+			if enc == Frames && wire.Len() > len(text)+len(random) {
+				t.Fatalf("frames stream %d bytes is not smaller than input", wire.Len())
 			}
 
 			dest := t.TempDir()
@@ -105,12 +92,12 @@ func TestUnpackDetectsCorruption(t *testing.T) {
 	src := t.TempDir()
 	write(t, filepath.Join(src, "a.txt"), []byte(strings.Repeat("abc", 10000)))
 	var wire bytes.Buffer
-	if err := Pack(context.Background(), &wire, []string{filepath.Join(src, "a.txt")}, Zstd, 0, nil); err != nil {
+	if err := Pack(context.Background(), &wire, []string{filepath.Join(src, "a.txt")}, Frames, 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	b := wire.Bytes()
 	b[len(b)/2] ^= 0xFF
-	if _, err := Unpack(context.Background(), bytes.NewReader(b), Zstd, t.TempDir(), 0, nil); err == nil {
+	if _, err := Unpack(context.Background(), bytes.NewReader(b), Frames, t.TempDir(), 0, nil); err == nil {
 		t.Fatal("corrupted stream was accepted")
 	}
 }
@@ -142,7 +129,7 @@ func BenchmarkPack(b *testing.B) {
 	line := []byte("func main() { fmt.Println(\"hello, GoTeamWork\") } // some source code\n")
 	text := bytes.Repeat(line, (32<<20)/len(line))
 	write(b, filepath.Join(src, "code.txt"), text)
-	for _, enc := range []string{Identity, Zstd} {
+	for _, enc := range []string{Identity, Frames} {
 		b.Run("enc="+enc, func(b *testing.B) {
 			b.SetBytes(int64(len(text)))
 			var out countingWriter

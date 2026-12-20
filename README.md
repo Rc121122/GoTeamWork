@@ -19,9 +19,9 @@ screen.
 - **Rooms.** Create a room, invite people (they have 30 seconds to accept), or
   ask to join and let the owner approve.
 - **Share anything.** Text keeps its formatting, images go as PNG, and files or
-  whole folders stream as one tar archive with zstd compression. Already
-  compressed files (zip, mp4, jpg…) skip the compressor so big transfers stay
-  fast.
+  whole folders stream as one tar archive, compressed with zstd on every core.
+  Already compressed files (zip, mp4, jpg…) skip the compressor, and receivers
+  can start downloading while the sharer is still sending.
 - **Clipboard gopher.** After you copy something, a small gopher appears next to
   the pointer. Click it or press Enter to share; Esc dismisses it. It can be
   turned off in Settings.

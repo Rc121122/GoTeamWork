@@ -244,7 +244,9 @@ func (c *Client) MarkFailed(ctx context.Context, entryID, reason string) error {
 type Download struct {
 	io.ReadCloser
 	Encoding string
-	Size     int64
+	Size     int64 // bytes on the wire; -1 when streaming a live upload
+	RawSize  int64 // total size of the shared files, for progress
+	Live     bool  // following an upload that is still in progress
 }
 
 func (c *Client) Download(ctx context.Context, entryID string) (*Download, error) {
@@ -261,8 +263,14 @@ func (c *Client) Download(ctx context.Context, entryID string) (*Download, error
 		resp.Body.Close()
 		return nil, err
 	}
-	size, _ := strconv.ParseInt(resp.Header.Get("Content-Length"), 10, 64)
-	return &Download{ReadCloser: resp.Body, Encoding: resp.Header.Get(httpapi.HeaderEncoding), Size: size}, nil
+	raw, _ := strconv.ParseInt(resp.Header.Get(httpapi.HeaderRawSize), 10, 64)
+	return &Download{
+		ReadCloser: resp.Body,
+		Encoding:   resp.Header.Get(httpapi.HeaderEncoding),
+		Size:       resp.ContentLength,
+		RawSize:    raw,
+		Live:       resp.Header.Get(httpapi.HeaderLive) == "1",
+	}, nil
 }
 
 // --- events --------------------------------------------------------------

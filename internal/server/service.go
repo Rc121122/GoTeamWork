@@ -47,7 +47,7 @@ type Publisher interface {
 // Content is the stored upload behind a Files entry, on the host's disk.
 type Content struct {
 	Path     string // where the host stored the stream
-	Encoding string // "zstd" or "" (identity), as uploaded
+	Encoding string // "frames" or "" (plain tar), as uploaded
 	Size     int64  // bytes on disk
 }
 
@@ -682,7 +682,9 @@ func (s *Service) ContentFor(userID, entryID string) (Content, model.Entry, erro
 	}
 	c, ok := s.content[entryID]
 	if !ok {
-		return Content{}, model.Entry{}, errf(ErrConflict, "the files are not ready yet")
+		// The entry comes back too, so the caller can see whether it is
+		// still uploading and stream it live.
+		return Content{}, e, errf(ErrConflict, "the files are not ready yet")
 	}
 	return c, e, nil
 }

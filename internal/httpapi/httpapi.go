@@ -17,7 +17,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -30,8 +29,14 @@ import (
 
 // Header names used by the content endpoints.
 const (
-	HeaderEncoding = "Gtw-Encoding" // "zstd" or empty
+	HeaderEncoding = "Gtw-Encoding" // "frames" or empty
+	HeaderRawSize  = "Gtw-Raw-Size" // total size of the shared files, for progress
+	HeaderLive     = "Gtw-Live"     // "1" when the download follows an upload in progress
 )
+
+// DefaultLiveStartWait is how long a download waits for an upload that has
+// been posted but not started yet.
+const DefaultLiveStartWait = 10 * time.Second
 
 // Limits on request sizes.
 const (
@@ -49,6 +54,10 @@ type Config struct {
 	StorageDir string // where uploaded file content is kept
 	MaxUpload  int64  // 0 means DefaultMaxUpload
 
+	// LiveStartWait is how long a download of a share that has not started
+	// uploading waits for it; 0 means DefaultLiveStartWait.
+	LiveStartWait time.Duration
+
 	// Admit checks the join secret a new user presents. nil admits anyone
 	// who can reach the host.
 	Admit func(secret string) error
@@ -56,7 +65,10 @@ type Config struct {
 	Log *slog.Logger
 }
 
-type api struct{ Config }
+type api struct {
+	Config
+	live *liveRegistry
+}
 
 // New returns the API handler.
 func New(cfg Config) http.Handler {
@@ -66,7 +78,10 @@ func New(cfg Config) http.Handler {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
-	a := &api{cfg}
+	if cfg.LiveStartWait <= 0 {
+		cfg.LiveStartWait = DefaultLiveStartWait
+	}
+	a := &api{Config: cfg, live: newLiveRegistry()}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/info", a.info)
@@ -358,13 +373,13 @@ func (a *api) post(w http.ResponseWriter, r *http.Request, uid string) {
 	writeJSON(w, http.StatusCreated, e)
 }
 
-// upload stores the content stream of a Files entry. The body is written to
-// a temp file and renamed into place only when complete, so a half-finished
-// upload is never served.
+// upload stores the content stream of a Files entry. The stream is written
+// to disk as it arrives, and receivers may follow it live (see live.go);
+// the entry becomes ready only when the whole stream is in.
 func (a *api) upload(w http.ResponseWriter, r *http.Request, uid string) {
 	entryID := r.PathValue("entry")
 	enc := r.Header.Get(HeaderEncoding)
-	if enc != "" && enc != "zstd" {
+	if enc != "" && enc != "frames" {
 		writeError(w, http.StatusBadRequest, "unsupported encoding")
 		return
 	}
@@ -378,18 +393,33 @@ func (a *api) upload(w http.ResponseWriter, r *http.Request, uid string) {
 		a.fail(w, err)
 		return
 	}
-	tmp, err := os.CreateTemp(a.StorageDir, "upload-*")
+	// A new name per upload: the service deletes the previous upload's file
+	// when a share is uploaded again.
+	f, err := os.CreateTemp(a.StorageDir, "content-"+safeID(entryID)+"-*")
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
+	l, ok := a.live.start(entryID, f.Name(), enc)
+	if !ok {
+		f.Close()
+		os.Remove(f.Name())
+		writeError(w, http.StatusConflict, "this share is already uploading")
+		return
+	}
+	defer a.live.remove(entryID, l)
+	broken := func() {
+		l.update(func() { l.failed = true })
+		go removeSoon(f.Name())
+	}
 
-	n, err := io.Copy(tmp, http.MaxBytesReader(w, r.Body, a.MaxUpload))
-	if cerr := tmp.Close(); err == nil {
+	buf := make([]byte, 1<<20)
+	n, err := io.CopyBuffer(liveFileWriter{f, l}, onlyReader{http.MaxBytesReader(w, r.Body, a.MaxUpload)}, buf)
+	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
+		broken()
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("share is larger than %d GB", a.MaxUpload>>30))
@@ -399,18 +429,28 @@ func (a *api) upload(w http.ResponseWriter, r *http.Request, uid string) {
 		return
 	}
 
-	final := filepath.Join(a.StorageDir, "content-"+safeID(entryID))
-	if err := os.Rename(tmp.Name(), final); err != nil {
-		a.fail(w, err)
-		return
-	}
-	e, err := a.Service.AttachContent(uid, entryID, server.Content{Path: final, Encoding: enc, Size: n})
+	e, err := a.Service.AttachContent(uid, entryID, server.Content{Path: f.Name(), Encoding: enc, Size: n})
 	if err != nil {
-		os.Remove(final)
+		broken()
 		a.fail(w, err)
 		return
 	}
+	l.update(func() { l.done = true })
 	writeJSON(w, http.StatusOK, e)
+}
+
+// onlyReader hides WriteTo so io.CopyBuffer uses the given buffer.
+type onlyReader struct{ io.Reader }
+
+// removeSoon deletes a file that live readers may still have open. On
+// Windows an open file cannot be deleted, so it retries for a while.
+func removeSoon(path string) {
+	for range 20 {
+		if err := os.Remove(path); err == nil || errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 }
 
 // FailRequest reports that a share could not be uploaded.
@@ -432,7 +472,16 @@ func (a *api) failed(w http.ResponseWriter, r *http.Request, uid string) {
 }
 
 func (a *api) download(w http.ResponseWriter, r *http.Request, uid string) {
-	c, _, err := a.Service.ContentFor(uid, r.PathValue("entry"))
+	entryID := r.PathValue("entry")
+	c, e, err := a.Service.ContentFor(uid, entryID)
+	if err != nil && errors.Is(err, server.ErrConflict) && isPending(e) {
+		if l := a.live.wait(r.Context(), entryID, a.LiveStartWait); l != nil {
+			a.downloadLive(w, r, l, e)
+			return
+		}
+		// It may have finished while we looked.
+		c, e, err = a.Service.ContentFor(uid, entryID)
+	}
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -445,8 +494,35 @@ func (a *api) download(w http.ResponseWriter, r *http.Request, uid string) {
 	defer f.Close()
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set(HeaderEncoding, c.Encoding)
+	w.Header().Set(HeaderRawSize, strconv.FormatInt(rawSize(e), 10))
 	w.Header().Set("Content-Length", strconv.FormatInt(c.Size, 10))
-	_, _ = io.Copy(w, f)
+	_, _ = io.CopyBuffer(w, onlyReader{f}, make([]byte, 1<<20))
+}
+
+func (a *api) downloadLive(w http.ResponseWriter, r *http.Request, l *liveUpload, e model.Entry) {
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set(HeaderEncoding, l.encoding)
+	w.Header().Set(HeaderRawSize, strconv.FormatInt(rawSize(e), 10))
+	w.Header().Set(HeaderLive, "1")
+	w.WriteHeader(http.StatusOK)
+	rc := http.NewResponseController(w)
+	if err := l.follow(r.Context(), w, func() { _ = rc.Flush() }); err != nil {
+		// Break the connection so the receiver sees an incomplete stream
+		// rather than a short one that looks finished.
+		panic(http.ErrAbortHandler)
+	}
+}
+
+func isPending(e model.Entry) bool {
+	f, ok := e.Body.(*model.Files)
+	return ok && f.Status == model.FilePending
+}
+
+func rawSize(e model.Entry) int64 {
+	if f, ok := e.Body.(*model.Files); ok {
+		return f.TotalSize
+	}
+	return 0
 }
 
 func (a *api) events(w http.ResponseWriter, r *http.Request, uid string) {

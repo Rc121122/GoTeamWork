@@ -86,13 +86,28 @@ function FilesBody({ entry, mine, upload, download, onDownload, onCancel, onReve
       <div className="entry-actions">
         {b.status === "failed" && <span className="error-text small">{b.error || "Sharing failed"}</span>}
         {b.status === "pending" && (
-          mine && upload?.state === "running" ? (
+          mine ? (
+            upload?.state === "running" ? (
+              <>
+                <Progress t={upload} />
+                <button className="ghost small" onClick={onCancel}>Cancel</button>
+              </>
+            ) : (
+              <span className="muted small">Uploading…</span>
+            )
+          ) : download?.state === "running" ? (
             <>
-              <Progress t={upload} />
+              <Progress t={download} />
               <button className="ghost small" onClick={onCancel}>Cancel</button>
             </>
           ) : (
-            <span className="muted small">{mine ? "Uploading…" : `Waiting for ${entry.userName} to send ${formatBytes(b.totalSize)}…`}</span>
+            <>
+              <span className="muted small">{entry.userName} is sending {formatBytes(b.totalSize)}</span>
+              {download?.state === "failed" && <span className="error-text small">{download.error}</span>}
+              <button className="primary small" onClick={onDownload} title="Starts receiving while it is still being sent">
+                Download now
+              </button>
+            </>
           )
         )}
         {b.status === "ready" && (
@@ -110,7 +125,7 @@ function FilesBody({ entry, mine, upload, download, onDownload, onCancel, onReve
             <>
               <span className="muted small">
                 {formatBytes(b.totalSize)}
-                {b.encoding === "zstd" && b.storedSize ? ` · sent as ${formatBytes(b.storedSize)}` : ""}
+                {b.storedSize && b.storedSize < b.totalSize ? ` · sent as ${formatBytes(b.storedSize)}` : ""}
               </span>
               {download?.state === "failed" && <span className="error-text small">{download.error}</span>}
               <button className="primary small" onClick={onDownload}>Download</button>

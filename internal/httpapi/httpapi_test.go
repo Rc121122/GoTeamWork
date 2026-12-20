@@ -40,7 +40,7 @@ func newHost(t *testing.T, admit func(string) error) *host {
 	}
 	storage := t.TempDir()
 	h := httpapi.New(httpapi.Config{
-		Service: svc, Tokens: tokens, Hub: hub, StorageDir: storage, Admit: admit,
+		Service: svc, Tokens: tokens, Hub: hub, StorageDir: storage, Admit: admit, LiveStartWait: 200 * time.Millisecond,
 		Info: model.ServerInfo{App: model.AppName, Name: "test", Protocol: model.ProtocolVersion},
 	})
 	srv := httptest.NewServer(h)
@@ -226,13 +226,13 @@ func TestFileShareRoundTrip(t *testing.T) {
 	status(t, err, http.StatusConflict) // not ready yet
 
 	pr, pw := io.Pipe()
-	go func() { pw.CloseWithError(transfer.Pack(ctx, pw, paths, transfer.Zstd, total, nil)) }()
-	up, err := a.Upload(ctx, e.ID, transfer.Zstd, pr)
+	go func() { pw.CloseWithError(transfer.Pack(ctx, pw, paths, transfer.Frames, total, nil)) }()
+	up, err := a.Upload(ctx, e.ID, transfer.Frames, pr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f := up.Body.(*model.Files)
-	if f.Status != model.FileReady || f.Encoding != transfer.Zstd || f.StoredSize >= int64(len(content)) {
+	if f.Status != model.FileReady || f.Encoding != transfer.Frames || f.StoredSize >= int64(len(content)) {
 		t.Fatalf("after upload: %+v", f)
 	}
 	b.expect(t, model.EventEntryUpdated)
@@ -243,7 +243,7 @@ func TestFileShareRoundTrip(t *testing.T) {
 	}
 	defer dl.Close()
 	dest := t.TempDir()
-	top, err := transfer.Unpack(ctx, dl, dl.Encoding, dest, dl.Size, nil)
+	top, err := transfer.Unpack(ctx, dl, dl.Encoding, dest, dl.RawSize, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,5 +296,110 @@ func TestPresenceViaEvents(t *testing.T) {
 	a.expect(t, model.EventUserOffline).Decode(&p)
 	if p.UserID != s.User.ID {
 		t.Fatalf("offline = %+v", p)
+	}
+}
+
+// slowPipe feeds data in pieces, pausing between them, like a sharer on a
+// slow network. If failAt > 0 it breaks off after that many bytes.
+func slowPipe(data []byte, piece int, pause time.Duration, failAt int) io.Reader {
+	pr, pw := io.Pipe()
+	go func() {
+		for off := 0; off < len(data); off += piece {
+			if failAt > 0 && off >= failAt {
+				pw.CloseWithError(errors.New("sharer went away"))
+				return
+			}
+			if _, err := pw.Write(data[off:min(off+piece, len(data))]); err != nil {
+				return
+			}
+			time.Sleep(pause)
+		}
+		pw.Close()
+	}()
+	return pr
+}
+
+func liveSetup(t *testing.T) (*member, *member, model.Entry, []byte) {
+	t.Helper()
+	h := newHost(t, nil)
+	ctx := context.Background()
+	a, b := h.join(t, "A"), h.join(t, "B")
+	room, _ := a.CreateRoom(ctx, "R")
+	b.RequestJoin(ctx, room.ID)
+	a.ApproveJoin(ctx, room.ID, b.user.ID)
+
+	src := filepath.Join(t.TempDir(), "notes.log")
+	var text bytes.Buffer
+	for i := 0; text.Len() < 3<<20; i++ {
+		text.WriteString("line " + strings.Repeat("x", i%40) + "\n")
+	}
+	os.WriteFile(src, text.Bytes(), 0o644)
+	entries, _, _ := transfer.Scan([]string{src})
+	e, err := a.Post(ctx, room.ID, &model.Files{Entries: entries})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire bytes.Buffer
+	if err := transfer.Pack(ctx, &wire, []string{src}, transfer.Frames, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	return a, b, e, wire.Bytes()
+}
+
+func TestLiveDownloadWhileUploading(t *testing.T) {
+	a, b, e, wire := liveSetup(t)
+	ctx := context.Background()
+
+	upErr := make(chan error, 1)
+	go func() {
+		_, err := a.Upload(ctx, e.ID, transfer.Frames, slowPipe(wire, 32<<10, 10*time.Millisecond, 0))
+		upErr <- err
+	}()
+
+	// Bob asks right away; the host waits for the upload to start, then
+	// streams it as it arrives.
+	dl, err := b.Download(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dl.Close()
+	if !dl.Live || dl.RawSize == 0 {
+		t.Fatalf("download = %+v, want a live stream with the raw size", dl)
+	}
+	got, err := io.ReadAll(dl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, wire) {
+		t.Fatalf("live stream differs: %d bytes, want %d", len(got), len(wire))
+	}
+	if err := <-upErr; err != nil {
+		t.Fatal(err)
+	}
+
+	// Later downloads read the stored copy.
+	dl2, err := b.Download(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dl2.Close()
+	if dl2.Live || dl2.Size != int64(len(wire)) {
+		t.Fatalf("second download = %+v", dl2)
+	}
+}
+
+func TestLiveDownloadSeesBrokenUpload(t *testing.T) {
+	a, b, e, wire := liveSetup(t)
+	ctx := context.Background()
+
+	go a.Upload(ctx, e.ID, transfer.Frames, slowPipe(wire, 32<<10, 5*time.Millisecond, len(wire)/2))
+	dl, err := b.Download(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dl.Close()
+	_, err = transfer.Unpack(ctx, dl, dl.Encoding, t.TempDir(), dl.RawSize, nil)
+	if err == nil {
+		t.Fatal("a broken upload looked like a finished download")
 	}
 }
