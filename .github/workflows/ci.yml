@@ -84,7 +84,10 @@ jobs:
         shell: bash
         # build/tailcat-tags.txt leaves out the parts of Tailscale that
         # tailcat does not use, which makes the app about 4 MB smaller.
-        run: wails build -clean -trimpath -tags "${{ matrix.tags }}$(cat build/tailcat-tags.txt)" -ldflags "-s -w -X main.version=${GITHUB_SHA::7}"
+        # -skipbindings: the Wails CLI's binding generator predates Go 1.27
+        # and cannot load its standard library; the bindings in
+        # frontend/wailsjs are kept by hand.
+        run: wails build -clean -skipbindings -trimpath -tags "${{ matrix.tags }}$(cat build/tailcat-tags.txt)" -ldflags "-s -w -X main.version=${GITHUB_SHA::7}"
       - uses: actions/upload-artifact@v4
         with:
           name: GoTeamWork-${{ runner.os }}

@@ -61,7 +61,7 @@ Platform libraries:
 ```bash
 git clone https://github.com/Rc121122/GoTeamWork.git
 cd GoTeamWork
-wails build -clean -trimpath -tags "$(cat build/tailcat-tags.txt)" -ldflags "-s -w -X main.version=v2.0.0"
+wails build -clean -skipbindings -trimpath -tags "$(cat build/tailcat-tags.txt)" -ldflags "-s -w -X main.version=v2.0.0"
 # the app is in build/bin/
 ```
 
@@ -73,7 +73,11 @@ For a LAN-only app without internet sharing, add `nointernet` to the tags.
 It is about half the size (about 15 MB instead of 28 MB on Linux), and the
 host panel hides the internet option.
 
-`wails dev` runs it with hot reload.
+`wails dev -skipbindings` runs it with hot reload.
+
+`-skipbindings` is needed because the Wails v2.10 CLI cannot generate
+bindings with Go 1.27. The bindings in `frontend/wailsjs/go/app` are written
+by hand: when you add a method to `internal/app.App`, add it there too.
 
 On macOS the app is not code-signed yet: right-click → Open the first time.
 It no longer asks for Accessibility permission: reading the clipboard and the
