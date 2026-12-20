@@ -49,7 +49,7 @@ You can also drop files anywhere on the window to share them.
 
 Requirements: Go 1.27+, Node 20+, and the
 [Wails v2 CLI](https://wails.io/docs/gettingstarted/installation)
-(`go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2`).
+(`go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4`).
 
 Platform libraries:
 
@@ -75,9 +75,10 @@ host panel hides the internet option.
 
 `wails dev -skipbindings` runs it with hot reload.
 
-`-skipbindings` is needed because the Wails v2.10 CLI cannot generate
-bindings with Go 1.27. The bindings in `frontend/wailsjs/go/app` are written
-by hand: when you add a method to `internal/app.App`, add it there too.
+The bindings in `frontend/wailsjs/go/app` are written by hand, hence
+`-skipbindings`: when you add a method to `internal/app.App`, add it there
+too. (Wails 2.10, which the project used before, cannot load Go 1.27's
+standard library at all; 2.17 can.)
 
 On macOS the app is not code-signed yet: right-click → Open the first time.
 It no longer asks for Accessibility permission: reading the clipboard and the
