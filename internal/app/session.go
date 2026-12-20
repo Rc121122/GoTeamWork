@@ -39,7 +39,7 @@ func (s *session) where() string {
 	if s.tunnel != nil {
 		return "the host over the internet"
 	}
-	return s.address
+	return "the host at " + s.address
 }
 
 func (s *session) close() {
@@ -175,7 +175,7 @@ func (a *App) connect(p connectParams) (SessionInfo, error) {
 		IdleConnTimeout:     90 * time.Second,
 	}
 	base := "https://" + p.address
-	where := p.address
+	where := "the host at " + p.address
 	var tunnel *remote.Dialer
 	if p.remote {
 		var err error
@@ -306,7 +306,9 @@ func (a *App) dropSession(s *session, msg string) {
 }
 
 // friendly turns transport errors into messages for users.
-func friendly(err error, addr string) error {
+// friendly turns network errors into a sentence; where names the host,
+// as in "the host at 192.168.1.5:47821".
+func friendly(err error, where string) error {
 	var ae *client.APIError
 	switch {
 	case errors.As(err, &ae):
@@ -314,12 +316,12 @@ func friendly(err error, addr string) error {
 	case secure.IsPinMismatch(err):
 		return errors.New("security check failed: this is not the host the join code belongs to")
 	case errors.Is(err, context.DeadlineExceeded):
-		return fmt.Errorf("the host at %s did not answer", addr)
+		return fmt.Errorf("%s did not answer", where)
 	default:
 		var nerr net.Error
 		var operr *net.OpError
 		if errors.As(err, &operr) || errors.As(err, &nerr) {
-			return fmt.Errorf("could not reach a host at %s", addr)
+			return fmt.Errorf("could not reach %s", where)
 		}
 		return err
 	}

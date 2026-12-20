@@ -14,7 +14,7 @@ screen.
   code a guest types carries part of the host's certificate fingerprint, so a
   look-alike host on the same Wi-Fi fails the check. See
   [docs/security.md](docs/security.md).
-- **Join over the internet.** Turn on "Share over the internet" on the host
+- **Join over the internet.** Answer "Yes" to "Enable tailcat?" on the host
   panel and send the invite. Guests anywhere can join without port forwarding
   or accounts, through a WireGuard tunnel built with
   [tailcat](https://github.com/tailscale/tailcat). The join-code checks still

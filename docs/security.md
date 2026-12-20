@@ -89,7 +89,7 @@ Code: `internal/auth`, `internal/httpapi`, `internal/server`.
 
 ## Sharing over the internet
 
-When the host turns on "Share over the internet", it also accepts guests
+When the host answers "Yes" to "Enable tailcat?", it also accepts guests
 through tailcat (`internal/remote`), a WireGuard tunnel from Tailscale's open
 source code that needs no Tailscale account.
 
