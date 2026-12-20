@@ -182,7 +182,7 @@ func (a *App) Download(entryID string) ([]string, error) {
 
 	dl, err := s.c.Download(ctx, entryID)
 	if err != nil {
-		return fail(friendly(err, s.address))
+		return fail(friendly(err, s.where()))
 	}
 	defer dl.Close()
 	base.Total = dl.RawSize

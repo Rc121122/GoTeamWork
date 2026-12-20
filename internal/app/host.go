@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/Rc121122/GoTeamWork/internal/auth"
@@ -17,22 +18,25 @@ import (
 	"github.com/Rc121122/GoTeamWork/internal/httpapi"
 	"github.com/Rc121122/GoTeamWork/internal/model"
 	"github.com/Rc121122/GoTeamWork/internal/realtime"
+	"github.com/Rc121122/GoTeamWork/internal/remote"
 	"github.com/Rc121122/GoTeamWork/internal/secure"
 	"github.com/Rc121122/GoTeamWork/internal/server"
 )
 
 // hostNode is a running GoTeamWork host inside this app.
 type hostNode struct {
-	name    string
-	port    int
-	svc     *server.Service
-	hub     *realtime.Hub
-	srv     *http.Server
-	id      *secure.Identity
-	gate    *secure.Gate
-	adv     *discovery.Advertiser
-	storage string
-	cancel  context.CancelFunc
+	name     string
+	port     int
+	svc      *server.Service
+	hub      *realtime.Hub
+	srv      *http.Server
+	id       *secure.Identity
+	gate     *secure.Gate
+	adv      *discovery.Advertiser
+	remote   *remote.Host // nil unless sharing over the internet
+	remoteMu sync.Mutex
+	storage  string
+	cancel   context.CancelFunc
 }
 
 // HostInfo is what the host screen shows.
@@ -43,6 +47,14 @@ type HostInfo struct {
 	JoinCode     string   `json:"joinCode"`    // what joining users type
 	Fingerprint  string   `json:"fingerprint"` // short form, for comparing
 	Discoverable bool     `json:"discoverable"`
+
+	// Internet is true while the host also accepts guests over the
+	// internet; InternetInvite is what such a guest pastes to join. It
+	// holds the tunnel address and the join code, so it is a secret.
+	Internet       bool   `json:"internet"`
+	InternetInvite string `json:"internetInvite,omitempty"`
+	// InternetAvailable is false in LAN-only builds (-tags nointernet).
+	InternetAvailable bool `json:"internetAvailable"`
 }
 
 // HostOverview is the host dashboard: who is connected and which rooms exist.
@@ -167,18 +179,26 @@ func listen(preferred int) (net.Listener, int, error) {
 }
 
 func (h *hostNode) info() HostInfo {
-	return HostInfo{
+	info := HostInfo{
 		Name:         h.name,
 		Port:         h.port,
 		Addresses:    lanAddresses(h.port),
 		JoinCode:     h.gate.Code().String(),
 		Fingerprint:  h.id.Fingerprint.Short(),
 		Discoverable: h.adv != nil,
+
+		InternetAvailable: remote.Available,
 	}
+	if rh := h.remoteHost(); rh != nil {
+		info.Internet = true
+		info.InternetInvite = rh.Address() + inviteSep + info.JoinCode
+	}
+	return info
 }
 
 func (h *hostNode) close() {
 	h.cancel()
+	_ = h.setRemote(nil, false)
 	h.adv.Close()
 	h.hub.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -236,6 +256,73 @@ func (a *App) NewJoinCode() (HostInfo, error) {
 		return HostInfo{}, err
 	}
 	return h.info(), nil
+}
+
+// SetInternetSharing lets guests join over the internet (on) or only on
+// the local network (off). Turning it on needs the internet for a moment
+// to reach the relay; the invite it returns stays the same across restarts.
+func (a *App) SetInternetSharing(on bool) (HostInfo, error) {
+	h, err := a.hostNode()
+	if err != nil {
+		return HostInfo{}, err
+	}
+	err = h.setRemote(a, on)
+	return h.info(), err
+}
+
+func (h *hostNode) setRemote(a *App, on bool) error {
+	h.remoteMu.Lock()
+	defer h.remoteMu.Unlock()
+	switch {
+	case on && h.remote == nil:
+		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
+		defer cancel()
+		rh, err := remote.StartHost(ctx, remote.Config{
+			Dir:    a.opts.ConfigDir,
+			Region: a.opts.RemoteRegion,
+			Logf:   func(f string, args ...any) { a.opts.Log.Debug(fmt.Sprintf("tailcat: "+f, args...)) },
+		})
+		if err != nil {
+			return err
+		}
+		go func() {
+			if err := h.srv.Serve(tls.NewListener(rh.Listener(), h.srv.TLSConfig)); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				a.opts.Log.Debug("host: internet listener stopped", "err", err)
+			}
+		}()
+		h.remote = rh
+	case !on && h.remote != nil:
+		h.remote.Close()
+		h.remote = nil
+	}
+	return nil
+}
+
+func (h *hostNode) remoteHost() *remote.Host {
+	h.remoteMu.Lock()
+	defer h.remoteMu.Unlock()
+	return h.remote
+}
+
+// NewInternetInvite replaces the internet address, so old invites stop
+// working. Guests connected over the internet are dropped and need the new
+// invite; guests on the local network are not affected.
+func (a *App) NewInternetInvite() (HostInfo, error) {
+	h, err := a.hostNode()
+	if err != nil {
+		return HostInfo{}, err
+	}
+	wasOn := h.remoteHost() != nil
+	if err := h.setRemote(a, false); err != nil {
+		return h.info(), err
+	}
+	if err := remote.ResetKeys(a.opts.ConfigDir); err != nil {
+		return h.info(), err
+	}
+	if wasOn {
+		err = h.setRemote(a, true)
+	}
+	return h.info(), err
 }
 
 // StopHost shuts the hosted server down and disconnects everyone.

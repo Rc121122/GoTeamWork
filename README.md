@@ -14,6 +14,11 @@ screen.
   code a guest types carries part of the host's certificate fingerprint, so a
   look-alike host on the same Wi-Fi fails the check. See
   [docs/security.md](docs/security.md).
+- **Join over the internet.** Turn on "Share over the internet" on the host
+  panel and send the invite. Guests anywhere can join without port forwarding
+  or accounts, through a WireGuard tunnel built with
+  [tailcat](https://github.com/tailscale/tailcat). The join-code checks still
+  apply inside the tunnel.
 - **Find hosts automatically.** mDNS (`_goteamwork._tcp`) first, then a quick
   scan of the local subnet for networks that block multicast.
 - **Rooms.** Create a room, invite people (they have 30 seconds to accept), or
@@ -42,7 +47,7 @@ You can also drop files anywhere on the window to share them.
 
 ## Build
 
-Requirements: Go 1.25+, Node 20+, and the
+Requirements: Go 1.27+, Node 20+, and the
 [Wails v2 CLI](https://wails.io/docs/gettingstarted/installation)
 (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2`).
 
@@ -56,9 +61,17 @@ Platform libraries:
 ```bash
 git clone https://github.com/Rc121122/GoTeamWork.git
 cd GoTeamWork
-wails build -clean -trimpath -ldflags "-s -w -X main.version=v2.0.0"
+wails build -clean -trimpath -tags "$(cat build/tailcat-tags.txt)" -ldflags "-s -w -X main.version=v2.0.0"
 # the app is in build/bin/
 ```
+
+`build/tailcat-tags.txt` (copied from tailcat's release build) leaves out the
+parts of Tailscale that tailcat does not use. The build works without it; it
+is just about 4 MB bigger.
+
+For a LAN-only app without internet sharing, add `nointernet` to the tags.
+It is about half the size (about 15 MB instead of 28 MB on Linux), and the
+host panel hides the internet option.
 
 `wails dev` runs it with hot reload.
 

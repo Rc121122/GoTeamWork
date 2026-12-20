@@ -17,6 +17,7 @@ import (
 	"github.com/Rc121122/GoTeamWork/internal/client"
 	"github.com/Rc121122/GoTeamWork/internal/discovery"
 	"github.com/Rc121122/GoTeamWork/internal/model"
+	"github.com/Rc121122/GoTeamWork/internal/remote"
 	"github.com/Rc121122/GoTeamWork/internal/secure"
 )
 
@@ -28,13 +29,25 @@ type session struct {
 	address string
 	fp      secure.Fingerprint
 	local   bool
+	tunnel  *remote.Dialer // set when connected over the internet
 	cancel  context.CancelFunc
 	done    chan struct{}
+}
+
+// where names the host in error messages.
+func (s *session) where() string {
+	if s.tunnel != nil {
+		return "the host over the internet"
+	}
+	return s.address
 }
 
 func (s *session) close() {
 	s.cancel()
 	<-s.done
+	if s.tunnel != nil {
+		s.tunnel.Close()
+	}
 }
 
 // SessionInfo describes the current connection.
@@ -44,6 +57,7 @@ type SessionInfo struct {
 	Address     string     `json:"address"`
 	Fingerprint string     `json:"fingerprint"`
 	IsHost      bool       `json:"isHost"`
+	Internet    bool       `json:"internet"` // connected through the internet tunnel
 }
 
 // ConnectionState is sent as gtw:connection.
@@ -54,29 +68,55 @@ type ConnectionState struct {
 
 // ConnectRequest is what the join screen sends.
 type ConnectRequest struct {
-	Address     string `json:"address"`     // "192.168.1.5" or "192.168.1.5:47821"
+	Address     string `json:"address"`     // "192.168.1.5", "192.168.1.5:47821" or an internet invite
 	JoinCode    string `json:"joinCode"`    // required for a host not trusted yet
 	Fingerprint string `json:"fingerprint"` // from discovery, to find a trusted host
 	Name        string `json:"name"`
 }
 
 type connectParams struct {
-	address string
+	address string // "host:port", or a tailcat address when remote
 	pin     secure.Pin
 	secret  string
 	name    string
 	local   bool
+	remote  bool
+}
+
+// inviteSep joins the tailcat address and the join code in an internet
+// invite: "tc...#ABCD-EFGH-JKMN-PQRS". The address is URL-safe base64, so
+// it never contains '#'.
+const inviteSep = "#"
+
+// splitInvite separates an internet invite into its address and join code.
+// Anything else comes back unchanged with an empty code.
+func splitInvite(s string) (addr, code string) {
+	s = strings.TrimSpace(s)
+	if i := strings.Index(s, inviteSep); i > 0 && strings.HasPrefix(s, remote.Prefix) {
+		return s[:i], strings.TrimSpace(s[i+1:])
+	}
+	return s, ""
 }
 
 // Connect joins a host. The first time, the join code proves the host is the
 // real one (and lets us in); afterwards the host's full key is remembered and
 // checked on every connection.
 func (a *App) Connect(req ConnectRequest) (SessionInfo, error) {
-	addr, err := normalizeAddress(req.Address)
-	if err != nil {
-		return SessionInfo{}, err
+	rawAddr, inviteCode := splitInvite(req.Address)
+	if strings.TrimSpace(req.JoinCode) == "" {
+		req.JoinCode = inviteCode
 	}
-	p := connectParams{address: addr, name: req.Name, secret: strings.TrimSpace(req.JoinCode)}
+	var addr string
+	isRemote := remote.IsAddress(rawAddr)
+	if isRemote {
+		addr = rawAddr
+	} else {
+		var err error
+		if addr, err = normalizeAddress(rawAddr); err != nil {
+			return SessionInfo{}, err
+		}
+	}
+	p := connectParams{address: addr, name: req.Name, secret: strings.TrimSpace(req.JoinCode), remote: isRemote}
 	switch {
 	case p.secret != "":
 		code, err := secure.ParseJoinCode(p.secret)
@@ -94,7 +134,7 @@ func (a *App) Connect(req ConnectRequest) (SessionInfo, error) {
 		} else {
 			kh, ok = a.known.lookup(func(h knownHost) bool { return h.Address == addr })
 		}
-		if !ok {
+		if !ok && !p.remote {
 			// The host may have moved to another port or address. Ask it for
 			// its key; we only trust it if that key is one we already know,
 			// and the connection below pins the whole key again.
@@ -127,20 +167,41 @@ func (a *App) connect(p connectParams) (SessionInfo, error) {
 		seen = fp
 		seenMu.Unlock()
 	})
-	hc := &http.Client{Transport: &http.Transport{
+	tr := &http.Transport{
 		TLSClientConfig:     tlsCfg,
 		ForceAttemptHTTP2:   true,
 		DialContext:         (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout: 5 * time.Second,
 		IdleConnTimeout:     90 * time.Second,
-	}}
-	c := client.New("https://"+p.address, hc)
+	}
+	base := "https://" + p.address
+	where := p.address
+	var tunnel *remote.Dialer
+	if p.remote {
+		var err error
+		tunnel, err = remote.NewDialer(p.address, func(f string, args ...any) { a.opts.Log.Debug(fmt.Sprintf("tailcat: "+f, args...)) })
+		if err != nil {
+			return SessionInfo{}, err
+		}
+		// The first contact goes through the relay, which can take a few
+		// seconds before a direct path is found.
+		tr.DialContext, tr.TLSHandshakeTimeout = tunnel.DialContext, 20*time.Second
+		base, where = "https://goteamwork.internet", "the host over the internet"
+	}
+	ok := false
+	defer func() {
+		if !ok && tunnel != nil {
+			tunnel.Close()
+		}
+	}()
+	hc := &http.Client{Transport: tr}
+	c := client.New(base, hc)
 
 	ctx, cancel := a.callCtx()
 	defer cancel()
 	info, err := c.Info(ctx)
 	if err != nil {
-		return SessionInfo{}, friendly(err, p.address)
+		return SessionInfo{}, friendly(err, where)
 	}
 	if info.App != model.AppName {
 		return SessionInfo{}, errors.New("that address is not a GoTeamWork host")
@@ -150,7 +211,7 @@ func (a *App) connect(p connectParams) (SessionInfo, error) {
 	}
 	s, err := c.Register(ctx, p.name, p.secret)
 	if err != nil {
-		return SessionInfo{}, friendly(err, p.address)
+		return SessionInfo{}, friendly(err, where)
 	}
 	seenMu.Lock()
 	fp := seen
@@ -162,7 +223,8 @@ func (a *App) connect(p connectParams) (SessionInfo, error) {
 	a.mu.Lock()
 	old := a.sess
 	sctx, scancel := context.WithCancel(a.ctx)
-	sess := &session{c: c, user: s.User, server: info, address: p.address, fp: fp, local: p.local, cancel: scancel, done: make(chan struct{})}
+	sess := &session{c: c, user: s.User, server: info, address: p.address, fp: fp, local: p.local, tunnel: tunnel, cancel: scancel, done: make(chan struct{})}
+	ok = true
 	a.sess = sess
 	a.mu.Unlock()
 	if old != nil {
@@ -174,7 +236,7 @@ func (a *App) connect(p connectParams) (SessionInfo, error) {
 }
 
 func (a *App) sessionInfo(s *session) SessionInfo {
-	return SessionInfo{User: s.user, ServerName: s.server.Name, Address: s.address, Fingerprint: s.fp.Short(), IsHost: s.local}
+	return SessionInfo{User: s.user, ServerName: s.server.Name, Address: s.address, Fingerprint: s.fp.Short(), IsHost: s.local, Internet: s.tunnel != nil}
 }
 
 // Session returns the current connection, or an error when not connected.

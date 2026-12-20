@@ -19,6 +19,7 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/Rc121122/GoTeamWork/internal/remote"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -61,6 +62,10 @@ type Options struct {
 	Port         int    // preferred host port; default DefaultPort
 	Version      string
 	Log          *slog.Logger
+
+	// RemoteRegion, if set, is the internet relay to use instead of the
+	// nearest public one. Tests run their own.
+	RemoteRegion *remote.Region
 }
 
 // DefaultPort is the port a host listens on when it is free.

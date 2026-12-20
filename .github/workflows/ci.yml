@@ -29,8 +29,12 @@ jobs:
         run: mkdir -p frontend/dist && echo '<!doctype html>' > frontend/dist/index.html
       - name: gofmt
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: go.mod is tidy
+        run: go mod tidy -diff
       - run: go vet ./...
       - run: go test -race ./...
+      - name: LAN-only build (no tailcat)
+        run: go vet -tags nointernet ./... && go test -tags nointernet ./internal/remote ./internal/app
 
   frontend:
     name: Frontend type-check and build
@@ -56,7 +60,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            tags: -tags webkit2_41
+            tags: webkit2_41,
           - os: windows-latest
             tags: ""
           - os: macos-latest
@@ -78,7 +82,9 @@ jobs:
       - run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
       - name: wails build
         shell: bash
-        run: wails build -clean -trimpath ${{ matrix.tags }} -ldflags "-s -w -X main.version=${GITHUB_SHA::7}"
+        # build/tailcat-tags.txt leaves out the parts of Tailscale that
+        # tailcat does not use, which makes the app about 4 MB smaller.
+        run: wails build -clean -trimpath -tags "${{ matrix.tags }}$(cat build/tailcat-tags.txt)" -ldflags "-s -w -X main.version=${GITHUB_SHA::7}"
       - uses: actions/upload-artifact@v4
         with:
           name: GoTeamWork-${{ runner.os }}

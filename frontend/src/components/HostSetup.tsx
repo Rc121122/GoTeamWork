@@ -26,8 +26,13 @@ export default function HostSetup({ onReady, onBack }: Props) {
     setBusy(true);
     setError("");
     try {
-      const host = await backend.startHost(hostName);
+      let host = await backend.startHost(hostName);
       const session = await backend.joinOwnHost(userName);
+      // Turn internet sharing back on if it was on last time. A failure here
+      // (offline, relay unreachable) is not fatal: the LAN still works.
+      if (localStorage.getItem("gtw.internet") === "on") {
+        host = await backend.setInternetSharing(true).catch(() => host);
+      }
       localStorage.setItem("gtw.name", userName.trim());
       onReady(host, session);
     } catch (err) {

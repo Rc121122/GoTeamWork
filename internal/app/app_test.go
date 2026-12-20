@@ -238,6 +238,16 @@ func TestRejoinAfterHostRestart(t *testing.T) {
 	}
 }
 
+func TestSplitInvite(t *testing.T) {
+	addr, code := splitInvite(" tcABC#ABCD-EFGH-JKMN-PQRS ")
+	if addr != "tcABC" || code != "ABCD-EFGH-JKMN-PQRS" {
+		t.Fatalf("got %q %q", addr, code)
+	}
+	if addr, code := splitInvite("192.168.1.5#x"); addr != "192.168.1.5#x" || code != "" {
+		t.Fatalf("LAN address changed: %q %q", addr, code)
+	}
+}
+
 func TestNormalizeAddress(t *testing.T) {
 	cases := map[string]string{
 		"192.168.1.5":            "192.168.1.5:47821",

@@ -17,8 +17,8 @@ certificates or accounts.
 | Malicious archive | write outside the downloads folder? | the tar reader rejects absolute paths and `..`, skips symlinks and strips setuid/exec bits |
 
 Out of scope: a compromised host computer (the host sees everything by
-design), and attackers outside the LAN (the app only listens locally; there is
-no relay yet).
+design). Attackers outside the LAN can only reach the host when internet
+sharing is on; see below.
 
 ## The pieces
 
@@ -86,6 +86,44 @@ user who posted a `Files` entry can upload its content. Shared file entries
 carry names and sizes, never the sender's local paths.
 
 Code: `internal/auth`, `internal/httpapi`, `internal/server`.
+
+## Sharing over the internet
+
+When the host turns on "Share over the internet", it also accepts guests
+through tailcat (`internal/remote`), a WireGuard tunnel from Tailscale's open
+source code that needs no Tailscale account.
+
+```
+guest ──WireGuard──▶ (DERP relay, or direct UDP after NAT traversal) ──▶ host
+        └── TLS 1.3, pinned by the join code ──────────────────────────┘
+```
+
+- **The invite** is `tc…#JOIN-CODE`: the tailcat address, then the join code.
+  The address holds the host's WireGuard public key and a pre-shared key, so
+  it works like a password for the tunnel. The join code then does what it
+  does on the LAN: pins the host's TLS key and lets the guest in. Someone with
+  only the address reaches the TLS port and is refused without the code.
+- **Two layers.** WireGuard encrypts the tunnel; TLS 1.3 runs inside it. If
+  the tunnel or the relay were compromised, the TLS pin would still stop an
+  impostor.
+- **The relay.** The first contact goes through a DERP relay. By default
+  that is one of Tailscale's free, rate-limited relays for tailcat, picked
+  from the list at tailcat.dev; the relay sees which IP addresses talk and
+  how much, never the content. When
+  both routers allow it, traffic then moves to a direct UDP path.
+- **Keys are kept** in `tailcat-key.json` (`0600`) next to the TLS key, so
+  the invite survives restarts. "Make a new invite" deletes them; guests who
+  joined over the internet then need the new invite.
+- **Off by default.** Nothing is sent to a relay until the host turns the
+  option on. LAN-only builds (`-tags nointernet`) do not contain the code.
+
+Further reading:
+
+- Tailcat: https://github.com/tailscale/tailcat
+- How NAT traversal works (Tailscale blog):
+  https://tailscale.com/blog/how-nat-traversal-works
+- DERP relays: https://tailscale.com/kb/1232/derp-servers
+- WireGuard whitepaper: https://www.wireguard.com/papers/wireguard.pdf
 
 ## Pairing options
 

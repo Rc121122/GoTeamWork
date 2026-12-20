@@ -9,6 +9,7 @@ import { useToast } from "./Toasts";
 export default function HostPanel({ onStop }: { onStop: () => void }) {
   const toast = useToast();
   const [ov, setOv] = useState<HostOverview | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(() => {
     backend.hostOverview().then(setOv).catch((err) => toast(errorText(err), "error"));
@@ -49,6 +50,65 @@ export default function HostPanel({ onStop }: { onStop: () => void }) {
           </button>
         </div>
       </section>
+
+      {info.internetAvailable && <section className="panel">
+        <div className="switch-row">
+          <div>
+            <h3>Share over the internet</h3>
+            <p className="muted small">
+              For people who are not on this network. They paste the invite instead of the code. Traffic goes through
+              an encrypted tunnel (tailcat, from Tailscale), and their app still checks this computer's security key.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            aria-label="Share over the internet"
+            checked={info.internet}
+            disabled={busy}
+            onChange={(e) => {
+              const on = e.target.checked;
+              setBusy(true);
+              backend
+                .setInternetSharing(on)
+                .then(() => {
+                  localStorage.setItem("gtw.internet", on ? "on" : "off");
+                  refresh();
+                })
+                .catch((err) => toast(errorText(err), "error"))
+                .finally(() => setBusy(false));
+            }}
+          />
+        </div>
+        {busy && !info.internet && <p className="muted small">Reaching the relay…</p>}
+        {info.internet && info.internetInvite && (
+          <>
+            <button className="join-code invite" onClick={() => copy(info.internetInvite!, "Internet invite")} title="Click to copy">
+              {info.internetInvite}
+            </button>
+            <p className="muted small">Send it privately: anyone with the invite can join. It stays the same when you restart.</p>
+            <div className="form-actions left">
+              <button className="secondary" onClick={() => copy(info.internetInvite!, "Internet invite")}>Copy invite</button>
+              <button
+                className="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  backend
+                    .newInternetInvite()
+                    .then(() => {
+                      refresh();
+                      toast("New invite made. People joined over the internet need the new one.", "success");
+                    })
+                    .catch((err) => toast(errorText(err), "error"))
+                    .finally(() => setBusy(false));
+                }}
+              >
+                Make a new invite
+              </button>
+            </div>
+          </>
+        )}
+      </section>}
 
       <section className="panel">
         <h3>Address</h3>

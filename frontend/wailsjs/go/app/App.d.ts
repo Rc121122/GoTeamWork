@@ -41,6 +41,10 @@ export function Me():Promise<model.User>;
 
 export function NewJoinCode():Promise<app.HostInfo>;
 
+export function SetInternetSharing(arg1:boolean):Promise<app.HostInfo>;
+
+export function NewInternetInvite():Promise<app.HostInfo>;
+
 export function PickAndShareFiles():Promise<model.Entry>;
 
 export function RejectJoin(arg1:string,arg2:string):Promise<void>;

@@ -36,6 +36,7 @@ internal/
   transfer/             scan → tar → zstd stream, and back
   archive/              safe tar writer/reader (no symlinks, no zip-slip)
   discovery/            mDNS advertise/browse, subnet probe fallback
+  remote/               internet sharing through tailcat (off in -tags nointernet)
   clipboard/            OS clipboard read/write/watch
   cursor/               pointer position per OS (replaces robotgo)
 ```
@@ -185,12 +186,15 @@ Further reading: RFC 6762 (mDNS) and RFC 6763 (DNS-SD).
 
 ## Size
 
-| | Before | After |
-| --- | --- | --- |
-| Stripped Linux binary | 17.3 MB | 14.5 MB |
-| gzip of the binary | 8.7 MB | 5.9 MB |
-| Frontend assets | 3.3 MB | 0.3 MB |
-| Indirect Go modules | 62 | 32 |
+| | First version | LAN only (`nointernet`) | With internet sharing |
+| --- | --- | --- | --- |
+| Stripped Linux binary | 17.3 MB | 14.8 MB | 28.5 MB |
+| gzip of the binary | 8.7 MB | 6.0 MB | 10.7 MB |
+| Frontend assets | 3.3 MB | 0.3 MB | 0.3 MB |
 
-Most of the saving came from WebP gopher art and from dropping robotgo and
-archiver. TLS, zstd, mDNS and WebSocket were added and still came out smaller.
+The LAN-only build is smaller than the first version even with TLS, zstd,
+mDNS and WebSocket added: WebP gopher art and dropping robotgo and archiver
+paid for them. Internet sharing roughly doubles the binary, because tailcat
+brings Tailscale's networking stack (WireGuard, gVisor's userspace TCP/IP,
+NAT traversal). `build/tailcat-tags.txt` already removes about 4 MB of
+Tailscale features tailcat does not use.

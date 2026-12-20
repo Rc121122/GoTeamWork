@@ -18,7 +18,7 @@ func with[T any](a *App, fn func(ctx context.Context, c *client.Client) (T, erro
 	defer cancel()
 	v, err := fn(ctx, s.c)
 	if err != nil {
-		return zero, friendly(err, s.address)
+		return zero, friendly(err, s.where())
 	}
 	return v, nil
 }

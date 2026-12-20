@@ -176,7 +176,7 @@ export default function App() {
 
   const status = session
     ? conn.state === "online"
-      ? { label: session.isHost ? "Hosting" : session.serverName, tone: "ok" as const }
+      ? { label: session.isHost ? "Hosting" : session.internet ? `${session.serverName} · internet` : session.serverName, tone: "ok" as const }
       : conn.state === "reconnecting"
         ? { label: "Reconnecting…", tone: "warn" as const }
         : { label: "Offline", tone: "off" as const }

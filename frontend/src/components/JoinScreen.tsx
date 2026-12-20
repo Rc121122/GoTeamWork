@@ -47,12 +47,16 @@ export default function JoinScreen({ onJoined, onBack }: Props) {
     setError("");
   };
 
-  const needsCode = !selected?.trusted;
+  const isInvite = /^tc\S+#\S+$/.test(address.trim());
+  const needsCode = !isInvite && (!selected?.trusted);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!address.trim()) return setError("Pick a host or type its address");
-    if (needsCode && !code.trim()) return setError("Enter the join code shown on the host");
+    // A tunnel address without a code is fine for a host joined before; the
+    // app remembers its code and says so if it does not.
+    const tunnelOnly = /^tc\S+$/.test(address.trim());
+    if (needsCode && !tunnelOnly && !code.trim()) return setError("Enter the join code shown on the host");
     if (!name.trim()) return setError("Enter your name");
     setBusy(true);
     setError("");
@@ -102,16 +106,19 @@ export default function JoinScreen({ onJoined, onBack }: Props) {
         </div>
 
         <label>
-          Address
+          Address or internet invite
           <input
             value={address}
             onChange={(e) => {
               setAddress(e.target.value);
               setSelected(null);
             }}
-            placeholder="192.168.1.20"
+            placeholder="192.168.1.20, or paste an internet invite"
             disabled={busy}
+            spellCheck={false}
+            autoComplete="off"
           />
+          {isInvite && <span className="hint">Internet invite: the join code is included, so there is nothing else to type.</span>}
         </label>
         {needsCode && (
           <label>

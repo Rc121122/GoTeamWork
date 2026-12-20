@@ -25,6 +25,8 @@ export const backend = {
   stopHost: () => Go.StopHost(),
   hostOverview: () => as<HostOverview>(Go.HostOverview()),
   newJoinCode: () => as<HostInfo>(Go.NewJoinCode()),
+  setInternetSharing: (on: boolean) => as<HostInfo>(Go.SetInternetSharing(on)),
+  newInternetInvite: () => as<HostInfo>(Go.NewInternetInvite()),
   joinOwnHost: (name: string) => as<SessionInfo>(Go.JoinOwnHost(name)),
 
   // joining

@@ -80,6 +80,8 @@ export interface SessionInfo {
   address: string;
   fingerprint: string;
   isHost: boolean;
+  /** Connected through the internet tunnel. */
+  internet: boolean;
 }
 
 export interface FoundHost {
@@ -98,6 +100,12 @@ export interface HostInfo {
   joinCode: string;
   fingerprint: string;
   discoverable: boolean;
+  /** Also accepting guests over the internet. */
+  internet: boolean;
+  /** Tunnel address plus join code; a secret, like the code. */
+  internetInvite?: string;
+  /** False in LAN-only builds. */
+  internetAvailable: boolean;
 }
 
 export interface HostOverview {

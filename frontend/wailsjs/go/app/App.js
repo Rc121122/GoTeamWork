@@ -74,6 +74,14 @@ export function Me() {
   return window['go']['app']['App']['Me']();
 }
 
+export function SetInternetSharing(arg1) {
+  return window['go']['app']['App']['SetInternetSharing'](arg1);
+}
+
+export function NewInternetInvite() {
+  return window['go']['app']['App']['NewInternetInvite']();
+}
+
 export function NewJoinCode() {
   return window['go']['app']['App']['NewJoinCode']();
 }

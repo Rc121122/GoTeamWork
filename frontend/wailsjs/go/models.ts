@@ -68,6 +68,9 @@ export namespace app {
 		joinCode: string;
 		fingerprint: string;
 		discoverable: boolean;
+		internet: boolean;
+		internetInvite?: string;
+		internetAvailable: boolean;
 	}
 	export interface HostOverview {
 		info: HostInfo;
