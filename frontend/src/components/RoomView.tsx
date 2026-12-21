@@ -7,6 +7,7 @@ import { formatCombo, useShortcuts } from "../hooks/shortcuts";
 import EntryCard from "./EntryCard";
 import { InvitePicker } from "./Modals";
 import { useToast } from "./Toasts";
+import { Skeleton } from "./Loaders";
 
 interface Props {
   me: User;
@@ -23,6 +24,7 @@ export default function RoomView({ me, room, onRoomChange, onLeft }: Props) {
   const [transfers, setTransfers] = useState<Record<string, TransferState>>({});
   const [inviting, setInviting] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const chatEnd = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const lastHash = useRef("");
@@ -45,11 +47,14 @@ export default function RoomView({ me, room, onRoomChange, onLeft }: Props) {
       if (list.length) lastHash.current = list[list.length - 1].hash;
     } catch (err) {
       toast(errorText(err), "error");
+    } finally {
+      setLoaded(true);
     }
   }, [room.id, toast, upsert]);
 
   useEffect(() => {
     lastHash.current = "";
+    setLoaded(false);
     void load();
     backend.users().then(setUsers).catch(() => {});
   }, [load]);
@@ -149,7 +154,14 @@ export default function RoomView({ me, room, onRoomChange, onLeft }: Props) {
       <div className="room-body">
         <section className="panel chat" aria-label="Chat">
           <div className="chat-list">
-            {chats.length === 0 && <p className="empty">Say hello. Press {formatCombo("/")} to jump here.</p>}
+            {!loaded && (
+              <div className="ld-chat" role="status" aria-label="Loading messages">
+                <Skeleton width="52%" height={30} />
+                <Skeleton width="38%" height={30} style={{ alignSelf: "flex-end" }} />
+                <Skeleton width="45%" height={30} />
+              </div>
+            )}
+            {loaded && chats.length === 0 && <p className="empty">Say hello. Press {formatCombo("/")} to jump here.</p>}
             {chats.map((c) => (
               <div key={c.id} className={`bubble ${c.userId === me.id ? "me" : ""}`}>
                 {c.userId !== me.id && <span className="bubble-author">{c.userName}</span>}
@@ -178,7 +190,13 @@ export default function RoomView({ me, room, onRoomChange, onLeft }: Props) {
             <span className="muted small">Drop files anywhere to share them</span>
           </div>
           <div className="shared-list">
-            {shared.length === 0 && (
+            {!loaded && (
+              <div className="ld-chat" role="status" aria-label="Loading shared items">
+                <Skeleton height={86} />
+                <Skeleton height={64} />
+              </div>
+            )}
+            {loaded && shared.length === 0 && (
               <p className="empty">
                 Copy something and click the gopher, press {formatCombo("mod+shift+v")}, or drop files on the window.
               </p>

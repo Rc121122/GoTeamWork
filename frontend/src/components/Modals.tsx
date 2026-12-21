@@ -3,6 +3,7 @@ import { backend, errorText } from "../api/backend";
 import type { Invite, JoinRequestPayload, Room, User } from "../api/types";
 import { formatCombo, useShortcuts } from "../hooks/shortcuts";
 import { useToast } from "./Toasts";
+import { SkeletonRows } from "./Loaders";
 
 function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose?: () => void }) {
   return (
@@ -125,7 +126,7 @@ export function InvitePicker({ me, room, onClose }: { me: User; room: Room; onCl
 
   return (
     <Modal title={`Invite to ${room.name}`} onClose={onClose}>
-      {users === null && <p className="muted">Loading…</p>}
+      {users === null && <SkeletonRows rows={3} label="Loading people" />}
       {users !== null && candidates.length === 0 && <p className="muted">Everyone is already here.</p>}
       <div className="list">
         {candidates.map((u) => (

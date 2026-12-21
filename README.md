@@ -30,6 +30,12 @@ screen.
 - **Clipboard gopher.** After you copy something, a small gopher appears next to
   the pointer. Click it or press Enter to share; Esc dismisses it. It can be
   turned off in Settings.
+- **Always shows what it is waiting for.** Each kind of wait has its own
+  motion: a radar while it looks for hosts, an orbit while it reaches the
+  tailcat relay, dots while it waits on someone else, a spinner on a button
+  that is working, and grey placeholders while lists load. They are plain CSS
+  and SVG (about 1.6 KB gzipped) and stop moving when the system asks for
+  reduced motion.
 - **Keyboard first.** Press `?` anywhere for the full list.
 
 | Keys | Action |
@@ -121,3 +127,14 @@ through the firewall, or type the address shown on the host panel.
 
 The Nunito font is under the SIL Open Font License
 (`frontend/src/assets/fonts/OFL.txt`).
+
+The loading indicators in `frontend/src/components/Loaders.tsx` are written
+from scratch, following ideas from these MIT-licensed projects:
+[SpinKit](https://github.com/tobiasahlin/SpinKit),
+[loaders.css](https://github.com/ConnorAtherton/loaders.css),
+[css-loaders](https://github.com/lukehaas/css-loaders),
+[svg-spinners](https://github.com/n3r4zzurr0/svg-spinners),
+[SVG-Loaders](https://github.com/SamHerbert/SVG-Loaders),
+[ldrs](https://github.com/GriffinJohnston/ldrs),
+[react-spinners](https://github.com/davidhu2000/react-spinners) and
+[react-loading-skeleton](https://github.com/dvtng/react-loading-skeleton).

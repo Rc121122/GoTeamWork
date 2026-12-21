@@ -4,6 +4,7 @@ import { useAppEvent, useHostEvent } from "../api/events";
 import type { Room, User } from "../api/types";
 import { useShortcuts } from "../hooks/shortcuts";
 import { useToast } from "./Toasts";
+import { SkeletonRows } from "./Loaders";
 
 interface Props {
   me: User;
@@ -18,6 +19,7 @@ export default function Lobby({ me, onEnterRoom, onInviteSent }: Props) {
   const [users, setUsers] = useState<User[]>([]);
   const [newRoom, setNewRoom] = useState("");
   const [requested, setRequested] = useState<Set<string>>(new Set());
+  const [loaded, setLoaded] = useState(false);
   const createRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
@@ -27,6 +29,8 @@ export default function Lobby({ me, onEnterRoom, onInviteSent }: Props) {
       setUsers(u);
     } catch (err) {
       toast(errorText(err), "error");
+    } finally {
+      setLoaded(true);
     }
   }, [toast]);
 
@@ -94,7 +98,8 @@ export default function Lobby({ me, onEnterRoom, onInviteSent }: Props) {
           </form>
         </div>
         <div className="list">
-          {rooms.length === 0 && <p className="empty">No rooms yet. Create one, or invite someone and a room is made for you both.</p>}
+          {!loaded && <SkeletonRows rows={3} label="Loading rooms" />}
+          {loaded && rooms.length === 0 && <p className="empty">No rooms yet. Create one, or invite someone and a room is made for you both.</p>}
           {rooms.map((r) => {
             const allowed = r.ownerId === me.id || r.approvedUserIds.includes(me.id);
             return (
@@ -120,7 +125,8 @@ export default function Lobby({ me, onEnterRoom, onInviteSent }: Props) {
           <span className="muted small">{others.filter((u) => u.isOnline).length} online</span>
         </div>
         <div className="list">
-          {others.length === 0 && <p className="empty">Nobody else is here yet. Share the host's join code to invite people.</p>}
+          {!loaded && <SkeletonRows rows={2} label="Loading people" />}
+          {loaded && others.length === 0 && <p className="empty">Nobody else is here yet. Share the host's join code to invite people.</p>}
           {others.map((u) => (
             <div key={u.id} className="row">
               <div className="row-main">

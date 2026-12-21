@@ -1,4 +1,5 @@
 import type { SharedEntry, TransferState } from "../api/types";
+import { Dots } from "./Loaders";
 
 export function formatBytes(n: number): string {
   if (!n) return "0 B";
@@ -61,7 +62,9 @@ function Progress({ t }: { t: TransferState }) {
   const pct = t.total > 0 ? Math.min(100, Math.round((t.done / t.total) * 100)) : 0;
   return (
     <div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-      <div className="progress-bar" style={{ width: `${t.total > 0 ? pct : 30}%` }} data-indeterminate={t.total === 0} />
+      <div className={`progress-track ${t.total > 0 ? "" : "indeterminate"}`}>
+        <div className="progress-fill" style={t.total > 0 ? { width: `${pct}%` } : undefined} />
+      </div>
       <span className="muted small">{t.total > 0 ? `${pct}% · ${formatBytes(t.done)} of ${formatBytes(t.total)}` : formatBytes(t.done)}</span>
     </div>
   );
@@ -93,7 +96,7 @@ function FilesBody({ entry, mine, upload, download, onDownload, onCancel, onReve
                 <button className="ghost small" onClick={onCancel}>Cancel</button>
               </>
             ) : (
-              <span className="muted small">Uploading…</span>
+              <span className="muted small ld-busy"><Dots size={4} />Getting ready to send</span>
             )
           ) : download?.state === "running" ? (
             <>
@@ -102,7 +105,7 @@ function FilesBody({ entry, mine, upload, download, onDownload, onCancel, onReve
             </>
           ) : (
             <>
-              <span className="muted small">{entry.userName} is sending {formatBytes(b.totalSize)}</span>
+              <span className="muted small ld-busy"><Dots size={4} />{entry.userName} is sending {formatBytes(b.totalSize)}</span>
               {download?.state === "failed" && <span className="error-text small">{download.error}</span>}
               <button className="primary small" onClick={onDownload} title="Starts receiving while it is still being sent">
                 Download now

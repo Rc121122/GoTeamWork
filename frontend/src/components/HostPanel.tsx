@@ -4,6 +4,7 @@ import { backend, errorText } from "../api/backend";
 import { useAppEvent } from "../api/events";
 import type { HostOverview } from "../api/types";
 import { useToast } from "./Toasts";
+import { Orbit, Skeleton } from "./Loaders";
 
 /** What the host sees: the join code to share, and who is connected. */
 export default function HostPanel({ onStop }: { onStop: () => void }) {
@@ -19,7 +20,14 @@ export default function HostPanel({ onStop }: { onStop: () => void }) {
   useEffect(refresh, [refresh]);
   useAppEvent("gtw:host", refresh);
 
-  if (!ov) return <div className="panel host-panel"><p className="muted">Loading…</p></div>;
+  if (!ov)
+    return (
+      <div className="panel host-panel" role="status" aria-label="Loading host details">
+        <Skeleton width={180} height={18} />
+        <Skeleton width={320} height={40} />
+        <Skeleton width="60%" height={12} />
+      </div>
+    );
   const { info } = ov;
 
   const setInternet = (on: boolean) => {
@@ -72,7 +80,12 @@ export default function HostPanel({ onStop }: { onStop: () => void }) {
             <div className="ask" role="group" aria-labelledby="ask-tailcat">
               <h2 id="ask-tailcat">Enable tailcat?</h2>
               <p className="muted">Tailcat allows devices on different networks to connect securely.</p>
-              {busy && <p className="muted small">Reaching the relay…</p>}
+              {busy && (
+                <p className="muted small ld-busy">
+                  <Orbit size={18} />
+                  Reaching the tailcat relay…
+                </p>
+              )}
               <div className="form-actions left">
                 <button className="primary" disabled={busy} onClick={() => setInternet(true)} autoFocus>
                   Yes

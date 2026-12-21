@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { backend, errorText } from "../api/backend";
 import type { HostInfo, SessionInfo } from "../api/types";
 import { useShortcuts } from "../hooks/shortcuts";
+import { BusyLabel } from "./Loaders";
 
 interface Props {
   onReady: (host: HostInfo, session: SessionInfo) => void;
@@ -57,7 +58,7 @@ export default function HostSetup({ onReady, onBack }: Props) {
         {error && <p className="form-error">{error}</p>}
         <div className="form-actions">
           <button type="button" className="ghost" onClick={onBack} disabled={busy}>Back</button>
-          <button type="submit" className="primary" disabled={busy}>{busy ? "Starting…" : "Start hosting"}</button>
+          <button type="submit" className="primary" disabled={busy}><BusyLabel busy={busy} busyText="Starting">Start hosting</BusyLabel></button>
         </div>
       </form>
     </div>

@@ -1,5 +1,6 @@
 import { Quit, WindowMinimise, WindowToggleMaximise } from "../../wailsjs/runtime/runtime";
 import { isMac } from "../hooks/shortcuts";
+import { Dots } from "./Loaders";
 
 interface Props {
   title: string;
@@ -19,7 +20,12 @@ export default function TitleBar({ title, status }: Props) {
       <div className="titlebar-title">
         <span className="brand-dot" aria-hidden />
         {title}
-        {status && <span className={`status-pill status-${status.tone}`}>{status.label}</span>}
+        {status && (
+          <span className={`status-pill status-${status.tone}`}>
+            {status.tone === "warn" && <Dots size={3} />}
+            {status.label}
+          </span>
+        )}
       </div>
       {!isMac && (
         <div className="window-buttons" style={{ ["--wails-draggable" as string]: "no-drag" }}>

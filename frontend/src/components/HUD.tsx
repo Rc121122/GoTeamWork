@@ -6,6 +6,7 @@ import textImg from "../assets/gopher/gopher_text.webp";
 import { backend, errorText } from "../api/backend";
 import type { ClipboardHint } from "../api/types";
 import { formatCombo, useShortcuts } from "../hooks/shortcuts";
+import { Dots } from "./Loaders";
 
 const art = { text: textImg, image: imageImg, file: fileImg };
 
@@ -54,7 +55,7 @@ export default function HUD({ hint, onClose }: { hint: ClipboardHint; onClose: (
             <span className="muted small">Click or {formatCombo("enter")} to share · {formatCombo("escape")} to dismiss</span>
           </>
         )}
-        {state === "sending" && <span>Sharing…</span>}
+        {state === "sending" && <span className="ld-busy">Sharing <Dots size={4} /></span>}
         {state === "sent" && <span className="ok-text">Shared</span>}
         {state === "error" && <span className="error-text">{message}</span>}
       </div>

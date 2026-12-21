@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { backend, errorText } from "../api/backend";
 import type { FoundHost, SessionInfo } from "../api/types";
 import { useShortcuts } from "../hooks/shortcuts";
+import { BusyLabel, Radar } from "./Loaders";
 
 interface Props {
   onJoined: (session: SessionInfo) => void;
@@ -83,12 +84,17 @@ export default function JoinScreen({ onJoined, onBack }: Props) {
         <div className="section-head">
           <span className="label">Hosts nearby</span>
           <button type="button" className="link" onClick={() => void search()} disabled={searching}>
-            {searching ? "Searching…" : "Search again"}
+            <BusyLabel busy={searching} busyText="Searching">Search again</BusyLabel>
           </button>
         </div>
         <div className="host-list" role="listbox" aria-label="Hosts nearby">
           {hosts.length === 0 && !searching && <p className="muted small">No hosts found. Type the address the host shows.</p>}
-          {searching && hosts.length === 0 && <p className="muted small">Looking for hosts on your network…</p>}
+          {searching && hosts.length === 0 && (
+            <div className="ld-search">
+              <Radar size={44} />
+              <span className="muted small">Looking for hosts on your network…</span>
+            </div>
+          )}
           {hosts.map((h) => (
             <button
               type="button"
@@ -142,7 +148,7 @@ export default function JoinScreen({ onJoined, onBack }: Props) {
         {error && <p className="form-error">{error}</p>}
         <div className="form-actions">
           <button type="button" className="ghost" onClick={onBack} disabled={busy}>Back</button>
-          <button type="submit" className="primary" disabled={busy}>{busy ? "Connecting…" : "Join"}</button>
+          <button type="submit" className="primary" disabled={busy}><BusyLabel busy={busy} busyText="Connecting">Join</BusyLabel></button>
         </div>
       </form>
     </div>

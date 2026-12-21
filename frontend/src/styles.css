@@ -300,9 +300,32 @@ input:focus, textarea:focus { border-color: var(--accent); box-shadow: none; }
 .icon-file::before { content: "📄"; }
 .icon-folder::before { content: "📁"; }
 .entry-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.progress { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-.progress-bar { height: 5px; border-radius: 3px; background: var(--bg-sunken); overflow: hidden; }
-.progress-bar > div { height: 100%; background: var(--accent); transition: width 0.2s; }
+.progress { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 160px; font-size: 12px; color: var(--muted); }
+.progress-track { position: relative; height: 6px; border-radius: 3px; background: var(--bg-sunken); overflow: hidden; }
+/* The fill carries a slow moving sheen so a long transfer never looks frozen. */
+.progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent-strong), var(--accent));
+  transition: width 0.25s ease-out;
+  position: relative;
+  overflow: hidden;
+}
+.progress-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  transform: translateX(-100%);
+  animation: ld-sheen 1.6s ease-in-out infinite;
+}
+/* Size not known yet: a short bar sweeps across the track. */
+.progress-track.indeterminate .progress-fill {
+  position: absolute;
+  width: 35%;
+  animation: ld-sweep 1.3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.progress-track.indeterminate .progress-fill::after { display: none; }
 
 /* ---- host panel ------------------------------------------------------------- */
 
@@ -413,6 +436,73 @@ input:focus, textarea:focus { border-color: var(--accent); box-shadow: none; }
 .hud-gopher.sent img { transform: translateX(30px); opacity: 0.6; transition: transform 0.6s, opacity 0.6s; }
 .hud-caption { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; max-width: 100%; }
 .hud-preview { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+
+/* ---- loaders (see components/Loaders.tsx) ------------------------------------ */
+
+.ld-spinner { flex: none; vertical-align: -2px; animation: ld-spin 0.9s linear infinite; }
+.ld-spinner-arc { stroke-dasharray: 60; stroke-dashoffset: 45; transform-box: fill-box; transform-origin: center; animation: ld-arc 1.4s ease-in-out infinite; }
+@keyframes ld-spin { to { transform: rotate(360deg); } }
+@keyframes ld-arc {
+  0% { stroke-dashoffset: 55; }
+  50% { stroke-dashoffset: 18; transform: rotate(90deg); }
+  100% { stroke-dashoffset: 55; transform: rotate(360deg); }
+}
+
+.ld-busy { display: inline-flex; align-items: center; gap: 7px; }
+
+.ld-dots { display: inline-flex; align-items: center; gap: calc(var(--ld) * 0.7); height: calc(var(--ld) * 3); vertical-align: middle; }
+.ld-dots i { width: var(--ld); height: var(--ld); border-radius: 50%; background: currentColor; animation: ld-dot 1.1s ease-in-out infinite; }
+.ld-dots i:nth-child(2) { animation-delay: 0.15s; }
+.ld-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes ld-dot {
+  0%, 70%, 100% { transform: translateY(0) scale(0.8); opacity: 0.45; }
+  35% { transform: translateY(calc(var(--ld) * -0.9)) scale(1); opacity: 1; }
+}
+
+.ld-radar { position: relative; display: inline-block; flex: none; color: var(--accent); }
+.ld-radar i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid currentColor; opacity: 0; animation: ld-ping 2.4s cubic-bezier(0.2, 0.6, 0.35, 1) infinite; }
+.ld-radar i:nth-child(2) { animation-delay: 0.8s; }
+.ld-radar i:nth-child(3) { animation-delay: 1.6s; }
+.ld-radar b { position: absolute; inset: 38%; border-radius: 50%; background: currentColor; box-shadow: 0 0 12px currentColor; }
+@keyframes ld-ping {
+  0% { transform: scale(0.25); opacity: 0.9; }
+  100% { transform: scale(1); opacity: 0; }
+}
+
+.ld-orbit { position: relative; display: inline-block; flex: none; vertical-align: middle; color: var(--accent); }
+.ld-orbit i { position: absolute; inset: 0; animation: ld-spin 1.2s linear infinite; }
+.ld-orbit i::before { content: ""; position: absolute; top: 0; left: 50%; width: 26%; height: 26%; margin-left: -13%; border-radius: 50%; background: currentColor; }
+.ld-orbit i:nth-child(2) { animation-duration: 1.8s; animation-direction: reverse; inset: 18%; }
+.ld-orbit i:nth-child(2)::before { background: var(--ok); }
+.ld-orbit b { position: absolute; inset: 40%; border-radius: 50%; background: var(--muted); opacity: 0.6; }
+
+.ld-skeleton {
+  display: block;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--bg-hover) 0%, #2f3440 45%, var(--bg-hover) 90%) 0 0 / 300% 100%;
+  animation: ld-shimmer 1.5s ease-in-out infinite;
+}
+.ld-skeleton.round { border-radius: 50%; }
+@keyframes ld-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+.ld-rows { display: flex; flex-direction: column; gap: 6px; }
+.ld-row { animation: fade 0.3s both; animation-delay: calc(var(--i) * 60ms); pointer-events: none; }
+.ld-row .row-main { display: flex; flex-direction: column; gap: 6px; }
+
+.ld-chat { display: flex; flex-direction: column; gap: 10px; }
+.ld-chat .ld-skeleton { border-radius: 12px; }
+.status-pill .ld-dots { margin-right: 5px; }
+
+/* Searching for hosts: a radar beside a short line of text. */
+.ld-search { display: flex; align-items: center; gap: 14px; padding: 10px 4px; }
+
+@keyframes ld-sheen { to { transform: translateX(100%); } }
+@keyframes ld-sweep {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(300%); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

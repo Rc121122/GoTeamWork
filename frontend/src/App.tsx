@@ -30,6 +30,7 @@ import StartScreen from "./components/StartScreen";
 import TitleBar from "./components/TitleBar";
 import { useToast } from "./components/Toasts";
 import { formatCombo, useShortcuts } from "./hooks/shortcuts";
+import { Dots } from "./components/Loaders";
 
 type Screen = "start" | "host-setup" | "join" | "lobby" | "room" | "host";
 
@@ -178,7 +179,7 @@ export default function App() {
     ? conn.state === "online"
       ? { label: session.isHost ? "Hosting" : session.internet ? `${session.serverName} · internet` : session.serverName, tone: "ok" as const }
       : conn.state === "reconnecting"
-        ? { label: "Reconnecting…", tone: "warn" as const }
+        ? { label: "Reconnecting", tone: "warn" as const }
         : { label: "Offline", tone: "off" as const }
     : undefined;
 
@@ -210,7 +211,12 @@ export default function App() {
           </nav>
         )}
         <main className="main">
-          {conn.state === "reconnecting" && <div className="banner">{conn.message ?? "Reconnecting…"}</div>}
+          {conn.state === "reconnecting" && (
+            <div className="banner ld-busy" role="status">
+              <Dots size={4} />
+              {conn.message ?? "Reconnecting…"}
+            </div>
+          )}
           {screen === "start" && <StartScreen onHost={() => setScreen("host-setup")} onJoin={() => setScreen("join")} />}
           {screen === "host-setup" && (
             <HostSetup
