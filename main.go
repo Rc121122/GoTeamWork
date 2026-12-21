@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -41,7 +42,11 @@ func main() {
 		MinHeight:        560,
 		AssetServer:      &assetserver.Options{Assets: assets},
 		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0},
-		Frameless:        true,
+		// The app draws its own title bar. On macOS the window keeps its
+		// native frame so the system still draws the close, minimise and
+		// zoom buttons over that bar (see Mac.TitleBar); a frameless
+		// macOS window has no buttons at all.
+		Frameless: goruntime.GOOS != "darwin",
 		DragAndDrop: &options.DragAndDrop{
 			// Wails gives Go the real paths of dropped files, so the
 			// frontend never has to read file contents.
@@ -50,7 +55,10 @@ func main() {
 		},
 		Mac: &mac.Options{
 			WebviewIsTransparent: true,
-			TitleBar:             mac.TitleBarHiddenInset(),
+			// Hidden title, full-size content, inset buttons: the
+			// buttons sit over the frontend's own title bar, which is
+			// as tall as a macOS unified toolbar (52px).
+			TitleBar: mac.TitleBarHiddenInset(),
 		},
 		Windows: &windows.Options{
 			WebviewIsTransparent:              true,

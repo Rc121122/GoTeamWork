@@ -127,7 +127,10 @@ input:focus, textarea:focus { border-color: var(--accent); box-shadow: none; }
   background: var(--bg-sunken);
   flex: none;
 }
-.titlebar-spacer-mac { width: 64px; flex: none; }
+/* macOS: the window's own buttons sit in a 52px unified title bar, about
+   20px to 80px from the left edge. */
+.titlebar-mac { height: 52px; }
+.titlebar-spacer-mac { width: 72px; flex: none; }
 .titlebar-spacer { width: 0; }
 .titlebar-title { font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .brand-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }

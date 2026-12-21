@@ -6,11 +6,15 @@ interface Props {
   status?: { label: string; tone: "ok" | "warn" | "off" };
 }
 
-/** Frameless window title bar. The whole bar drags the window. */
+/**
+ * The window's title bar. The whole bar drags the window.
+ * Windows and Linux windows are frameless, so the bar draws its own buttons.
+ * On macOS the system draws the close, minimise and zoom buttons over the
+ * left of the bar, so the bar leaves room for them instead.
+ */
 export default function TitleBar({ title, status }: Props) {
   return (
-    <header className="titlebar" style={{ ["--wails-draggable" as string]: "drag" }} onDoubleClick={WindowToggleMaximise}>
-      {/* macOS draws its own traffic lights on the left. */}
+    <header className={isMac ? "titlebar titlebar-mac" : "titlebar"} style={{ ["--wails-draggable" as string]: "drag" }} onDoubleClick={WindowToggleMaximise}>
       <div className={isMac ? "titlebar-spacer-mac" : "titlebar-spacer"} />
       <div className="titlebar-title">
         <span className="brand-dot" aria-hidden />
