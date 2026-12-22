@@ -16,6 +16,9 @@ const (
 	KindText  Kind = "text"  // shared clipboard text
 	KindImage Kind = "image" // shared clipboard image
 	KindFiles Kind = "files" // shared files or folders
+	// KindRemoved replaces an item its sharer took back. Clients cannot post
+	// it; only the host sets it (see Removed).
+	KindRemoved Kind = "removed"
 )
 
 // Body is the content of a room timeline entry.
@@ -46,10 +49,11 @@ func invalid(format string, args ...any) error {
 
 // registry maps a Kind to a constructor for decoding.
 var registry = map[Kind]func() Body{
-	KindChat:  func() Body { return &Chat{} },
-	KindText:  func() Body { return &Text{} },
-	KindImage: func() Body { return &Image{} },
-	KindFiles: func() Body { return &Files{} },
+	KindChat:    func() Body { return &Chat{} },
+	KindText:    func() Body { return &Text{} },
+	KindImage:   func() Body { return &Image{} },
+	KindFiles:   func() Body { return &Files{} },
+	KindRemoved: func() Body { return &Removed{} },
 }
 
 // NewBody returns an empty Body for kind, or false if the kind is unknown.
@@ -78,6 +82,23 @@ func (c *Chat) Normalize() error {
 	}
 	return nil
 }
+
+// --- removed ---------------------------------------------------------------
+
+// Removed stands in for an item its sharer took back, for example right
+// after the clipboard gopher shared something by mistake. The content is
+// gone from the host; Was keeps the original kind so lists can say what it
+// was.
+type Removed struct {
+	Was Kind `json:"was"`
+}
+
+func (*Removed) Kind() Kind        { return KindRemoved }
+func (r *Removed) Preview() string { return "Removed by its sharer" }
+func (r *Removed) clone() Body     { d := *r; return &d }
+
+// Normalize always fails: only the host may remove an item.
+func (*Removed) Normalize() error { return invalid("cannot post a removed item") }
 
 // --- text ----------------------------------------------------------------
 

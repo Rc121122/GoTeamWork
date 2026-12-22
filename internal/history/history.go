@@ -135,6 +135,19 @@ func (p *Pool) Update(id string, edit func(model.Body) error) (model.Entry, erro
 	return e.Clone(), nil
 }
 
+// Replace swaps an entry's body, as when its sharer removes it. Like Update
+// it keeps the hash.
+func (p *Pool) Replace(id string, body model.Body) (model.Entry, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e, ok := p.byID[id]
+	if !ok {
+		return model.Entry{}, fmt.Errorf("entry %s not found", id)
+	}
+	e.Body = body
+	return e.Clone(), nil
+}
+
 // DropRoom forgets a room and returns the entries it held.
 func (p *Pool) DropRoom(roomID string) []model.Entry {
 	p.mu.Lock()

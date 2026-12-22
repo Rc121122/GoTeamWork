@@ -211,6 +211,9 @@ func (a *App) Download(entryID string) ([]string, error) {
 		}
 		saved = append(saved, dest)
 	}
+	a.mu.Lock()
+	a.saved[entryID] = saved
+	a.mu.Unlock()
 	st := base
 	st.State, st.Done, st.Paths = "done", dl.RawSize, saved
 	a.emit(EventTransfer, st)

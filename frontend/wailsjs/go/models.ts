@@ -77,4 +77,23 @@ export namespace app {
 		users: model.User[];
 		rooms: model.Room[];
 	}
+	export interface RecentItem {
+		entryId: string;
+		kind: string;
+		preview: string;
+		userName: string;
+		mine: boolean;
+		time: number;
+		size?: number;
+		image?: string;
+	}
+	export interface PasteResult {
+		kind: string;
+		note?: string;
+	}
+	export interface ShortcutInfo {
+		label: string;
+		available: boolean;
+		problem?: string;
+	}
 }

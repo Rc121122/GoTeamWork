@@ -239,6 +239,12 @@ func (c *Client) MarkFailed(ctx context.Context, entryID, reason string) error {
 	return c.do(ctx, http.MethodPost, "/api/entries/"+url.PathEscape(entryID)+"/failed", httpapi.FailRequest{Reason: reason}, nil)
 }
 
+// Retract takes back an item the user shared.
+func (c *Client) Retract(ctx context.Context, entryID string) (model.Entry, error) {
+	var e model.Entry
+	return e, c.do(ctx, http.MethodDelete, "/api/entries/"+url.PathEscape(entryID), nil, &e)
+}
+
 // Download opens the content stream of a Files entry. The caller must close
 // the reader.
 type Download struct {

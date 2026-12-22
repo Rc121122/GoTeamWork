@@ -114,10 +114,6 @@ export function Session() {
   return window['go']['app']['App']['Session']();
 }
 
-export function SetClipboardHUD(arg1) {
-  return window['go']['app']['App']['SetClipboardHUD'](arg1);
-}
-
 export function ShareClipboard() {
   return window['go']['app']['App']['ShareClipboard']();
 }
@@ -150,3 +146,38 @@ export function Version() {
   return window['go']['app']['App']['Version']();
 }
 
+export function CloseOverlay() {
+  return window['go']['app']['App']['CloseOverlay']();
+}
+
+export function OpenMainWindow() {
+  return window['go']['app']['App']['OpenMainWindow']();
+}
+
+export function PasteItem(arg1) {
+  return window['go']['app']['App']['PasteItem'](arg1);
+}
+
+export function RecentItems() {
+  return window['go']['app']['App']['RecentItems']();
+}
+
+export function RetractEntry(arg1) {
+  return window['go']['app']['App']['RetractEntry'](arg1);
+}
+
+export function SetCopyMode(arg1) {
+  return window['go']['app']['App']['SetCopyMode'](arg1);
+}
+
+export function SetWindowFocused(arg1) {
+  return window['go']['app']['App']['SetWindowFocused'](arg1);
+}
+
+export function ShortcutInfo() {
+  return window['go']['app']['App']['ShortcutInfo']();
+}
+
+export function ShowPicker() {
+  return window['go']['app']['App']['ShowPicker']();
+}

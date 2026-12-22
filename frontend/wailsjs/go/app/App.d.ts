@@ -59,8 +59,6 @@ export function SendChat(arg1:string,arg2:string):Promise<model.Entry>;
 
 export function Session():Promise<app.SessionInfo>;
 
-export function SetClipboardHUD(arg1:boolean):Promise<void>;
-
 export function ShareClipboard():Promise<model.Entry>;
 
 export function ShareFiles(arg1:Array<string>):Promise<model.Entry>;
@@ -77,3 +75,20 @@ export function Users():Promise<Array<model.User>>;
 
 export function Version():Promise<string>;
 
+export function CloseOverlay():Promise<void>;
+
+export function OpenMainWindow():Promise<void>;
+
+export function PasteItem(arg1:string):Promise<app.PasteResult>;
+
+export function RecentItems():Promise<Array<app.RecentItem>>;
+
+export function RetractEntry(arg1:string):Promise<void>;
+
+export function SetCopyMode(arg1:string):Promise<void>;
+
+export function SetWindowFocused(arg1:boolean):Promise<void>;
+
+export function ShortcutInfo():Promise<app.ShortcutInfo>;
+
+export function ShowPicker():Promise<void>;

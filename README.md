@@ -27,9 +27,16 @@ screen.
   whole folders stream as one tar archive, compressed with zstd on every core.
   Already compressed files (zip, mp4, jpg…) skip the compressor, and receivers
   can start downloading while the sharer is still sending.
-- **Clipboard gopher.** After you copy something, a small gopher appears next to
-  the pointer. Click it or press Enter to share; Esc dismisses it. It can be
-  turned off in Settings.
+- **Clipboard gopher.** Copy something in any app and a gopher pops up by the
+  pointer, grabs it and shares it with your room. It shows every time, so
+  nothing leaves without you seeing it, and **Undo** takes it back. Items a
+  password manager marks as private are never shared; the gopher covers its
+  eyes instead. Press `Ctrl+Shift+V` (`⌃⇧V` on a Mac) in any app and the
+  gopher brings your room's five newest items: pick one and paste. Settings
+  can switch copying to "ask me first" or off.
+- **Runs in the background.** Closing the window keeps GoTeamWork running so
+  the gopher keeps working; open the app again (or click its Dock icon) to
+  bring the window back, and quit from Settings.
 - **Always shows what it is waiting for.** Each kind of wait has its own
   motion: a radar while it looks for hosts, an orbit while it reaches the
   tailcat relay, dots while it waits on someone else, a spinner on a button
@@ -42,7 +49,8 @@ screen.
 | --- | --- |
 | `H` / `J` | Host or join (start screen) |
 | `Ctrl/⌘ 1` `2` `3` | Lobby, current room, host panel |
-| `Ctrl/⌘ Shift V` | Share your clipboard |
+| `Ctrl Shift V` (any app) | Team clipboard: pick an item to paste |
+| `Ctrl/⌘ Shift C` | Share your clipboard (in a room) |
 | `Ctrl/⌘ O` | Share files |
 | `Ctrl/⌘ I` | Invite someone to the room |
 | `/` | Write a chat message |
@@ -119,6 +127,22 @@ internal/app              the desktop app: host, session, rooms, files, clipboar
 [docs/architecture.md](docs/architecture.md) walks through each package and
 the reasons behind it.
 
+## The clipboard gopher on each system
+
+| | macOS | Windows | Linux (X11) | Linux (Wayland) |
+| --- | --- | --- | --- | --- |
+| Share on copy | yes | yes | yes | asks first when it cannot check for private items |
+| Spot password-manager items | yes ([nspasteboard.org](http://nspasteboard.org) types) | yes (clipboard history opt-out formats) | yes (`x-kde-passwordManagerHint`) | no, so it asks |
+| `Ctrl+Shift+V` anywhere | yes (`⌃⇧V`) | yes | yes | no: use **Team clipboard** in the room |
+| Paste files | yes | yes | paths are copied and the folder opens | same |
+| Gopher without stealing focus | yes | yes | best effort | best effort |
+
+No special permission is needed: the shortcut uses the system's hotkey
+service (not a keyboard monitor) and copying is noticed by watching the
+clipboard's change counter. If a future macOS version asks whether
+GoTeamWork may "paste from other apps", allow it under System Settings >
+Privacy & Security > Paste from Other Apps.
+
 ## Network
 
 The host listens on TCP **47821** (or a random free port if that one is busy)
@@ -127,6 +151,11 @@ through the firewall, or type the address shown on the host panel.
 
 The Nunito font is under the SIL Open Font License
 (`frontend/src/assets/fonts/OFL.txt`).
+
+The gopher is an original drawing (`frontend/src/components/Gopher.tsx`) in the
+tradition of the Go gopher, which was designed by
+[Renée French](https://go.dev/blog/gopher) and is licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 The loading indicators in `frontend/src/components/Loaders.tsx` are written
 from scratch, following ideas from these MIT-licensed projects:

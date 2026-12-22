@@ -18,9 +18,11 @@ import (
 
 // fakeRuntime records events instead of talking to Wails.
 type fakeRuntime struct {
-	mu     sync.Mutex
-	events []recorded
-	opened []string
+	mu      sync.Mutex
+	events  []recorded
+	opened  []string
+	minSize [2]int
+	placed  []bool
 }
 
 type recorded struct {
@@ -35,6 +37,17 @@ func (f *fakeRuntime) Emit(name string, data any) {
 }
 func (f *fakeRuntime) OpenPath(p string)                  { f.mu.Lock(); f.opened = append(f.opened, p); f.mu.Unlock() }
 func (f *fakeRuntime) PickFiles(string) ([]string, error) { return nil, nil }
+func (f *fakeRuntime) SetMinSize(w, h int) {
+	f.mu.Lock()
+	f.minSize = [2]int{w, h}
+	f.mu.Unlock()
+}
+func (f *fakeRuntime) PlaceWindow(on bool, w, h, x, y int, hasXY bool) {
+	f.mu.Lock()
+	f.placed = append(f.placed, on)
+	f.mu.Unlock()
+}
+func (f *fakeRuntime) ShowWindow() {}
 
 // waitFor polls until an event matching ok was emitted.
 func (f *fakeRuntime) waitFor(t *testing.T, what string, ok func(recorded) bool) recorded {
@@ -74,7 +87,7 @@ func newTestApp(t *testing.T) (*App, *fakeRuntime) {
 	rt := &fakeRuntime{}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.ctx, a.stop, a.rt = ctx, cancel, rt // no clipboard watcher in tests
-	a.clip = &clipWatch{enabled: true}
+	a.clip = newClipWatch()
 	t.Cleanup(func() { Stop(a) })
 	return a, rt
 }

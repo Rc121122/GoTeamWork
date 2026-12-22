@@ -87,6 +87,30 @@ carry names and sizes, never the sender's local paths.
 
 Code: `internal/auth`, `internal/httpapi`, `internal/server`.
 
+## Sharing what you copy
+
+With "Share automatically" on, copying in another app shares the item with
+your current room. Three things keep that from leaking what you did not mean
+to share:
+
+1. **Private items are skipped.** Password managers and similar tools mark
+   what they put on the clipboard. On macOS they add pasteboard types such as
+   `org.nspasteboard.ConcealedType` and `TransientType`
+   ([nspasteboard.org](http://nspasteboard.org)); on Windows they add
+   `ExcludeClipboardContentFromMonitorProcessing` or set
+   `CanIncludeInClipboardHistory` to 0, which Windows' own clipboard history
+   honours; on X11, KeePassXC and others offer `x-kde-passwordManagerHint`.
+   GoTeamWork checks these before reading the content and never shares a
+   marked item. Where it cannot check (Wayland, or no display), it asks
+   before every share instead.
+2. **You always see it.** The gopher appears for every share and offers Undo.
+   Undo, or **Remove** on the item in the room, deletes the content from the
+   host and shows the item as removed to everyone. Someone who already pasted
+   or downloaded it keeps their copy.
+3. **Only copies elsewhere count.** Copies made inside GoTeamWork, and items
+   GoTeamWork itself put on the clipboard (from the team clipboard), are not
+   shared again.
+
 ## Sharing over the internet
 
 When the host answers "Yes" to "Enable tailcat?", it also accepts guests

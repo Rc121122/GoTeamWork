@@ -65,11 +65,14 @@ export type FilesEntry = EntryBase & {
   };
 };
 
-export type Entry = ChatEntry | TextEntry | ImageEntry | FilesEntry;
+/** An item its sharer took back; was is the original kind. */
+export type RemovedEntry = EntryBase & { kind: "removed"; body: { was: string } };
+
+export type Entry = ChatEntry | TextEntry | ImageEntry | FilesEntry | RemovedEntry;
 export type SharedEntry = TextEntry | ImageEntry | FilesEntry;
 
 export function isShared(e: Entry): e is SharedEntry {
-  return e.kind !== "chat";
+  return e.kind === "text" || e.kind === "image" || e.kind === "files";
 }
 
 // --- app ---------------------------------------------------------------------
@@ -180,13 +183,45 @@ export interface TransferState {
   error?: string;
 }
 
-export interface ClipboardHint {
-  kind: "text" | "image" | "file";
+/** One choice in the paste picker. */
+export interface RecentItem {
+  entryId: string;
+  kind: "text" | "image" | "files";
   preview: string;
-  screenX: number;
-  screenY: number;
-  hasXY: boolean;
+  userName: string;
+  mine: boolean;
+  time: number;
+  size?: number;
+  image?: string; // small images only, as a data URL
 }
+
+export type OverlayMode = "none" | "shared" | "private" | "offer" | "picker";
+
+/** The clipboard gopher's state, sent as gtw:overlay. */
+export interface OverlayState {
+  mode: OverlayMode;
+  kind?: "text" | "image" | "file";
+  preview?: string;
+  image?: string;
+  room?: string;
+  entryId?: string;
+  items?: RecentItem[];
+  reason?: "no-session" | "no-room" | "empty" | "error";
+  shortcut: string;
+}
+
+export interface PasteResult {
+  kind: string;
+  note?: string;
+}
+
+export interface ShortcutInfo {
+  label: string;
+  available: boolean;
+  problem?: string;
+}
+
+export type CopyMode = "auto" | "ask" | "off";
 
 export interface Notice {
   level: "info" | "error";

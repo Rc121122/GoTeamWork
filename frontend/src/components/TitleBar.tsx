@@ -1,4 +1,4 @@
-import { Quit, WindowMinimise, WindowToggleMaximise } from "../../wailsjs/runtime/runtime";
+import { WindowHide, WindowMinimise, WindowToggleMaximise } from "../../wailsjs/runtime/runtime";
 import { isMac } from "../hooks/shortcuts";
 import { Dots } from "./Loaders";
 
@@ -31,7 +31,7 @@ export default function TitleBar({ title, status }: Props) {
         <div className="window-buttons" style={{ ["--wails-draggable" as string]: "no-drag" }}>
           <button aria-label="Minimise" onClick={WindowMinimise}>—</button>
           <button aria-label="Maximise" onClick={WindowToggleMaximise}>▢</button>
-          <button aria-label="Close" className="close" onClick={Quit}>✕</button>
+          <button aria-label="Close" title="Close the window. GoTeamWork keeps running so the gopher still works; quit it from Settings." className="close" onClick={WindowHide}>✕</button>
         </div>
       )}
     </header>

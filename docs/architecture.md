@@ -99,6 +99,18 @@ run together on the host computer:
 Rooms, files and clipboard each have their own file. `files.go` tracks
 transfers so the UI can show progress and cancel.
 
+### The clipboard gopher
+
+Wails v2 has one window, so the gopher borrows it. `internal/overlay` saves
+the window's frame, stacking and the app that had focus, shrinks the window
+next to the pointer and floats it above everything (also over full-screen
+apps on macOS), showing it without taking focus for a copy so the next paste
+still goes where you were. The picker does take focus, and `Exit` hands it
+back. macOS and Windows do this natively; Linux uses portable Wails calls.
+`internal/hotkey` registers Control+Shift+V with each system's hotkey
+service, and `internal/clipboard` polls the clipboard's change counter and
+checks the private markers described in [security.md](security.md).
+
 ## Sharing a folder, step by step
 
 1. The user drops a folder. Wails gives Go the real path
@@ -188,13 +200,14 @@ Further reading: RFC 6762 (mDNS) and RFC 6763 (DNS-SD).
 
 | | First version | LAN only (`nointernet`) | With internet sharing |
 | --- | --- | --- | --- |
-| Stripped Linux binary | 17.3 MB | 14.8 MB | 28.5 MB |
-| gzip of the binary | 8.7 MB | 6.0 MB | 10.7 MB |
-| Frontend assets | 3.3 MB | 0.3 MB | 0.3 MB |
+| Stripped Linux binary | 17.3 MB | 14.9 MB | 28.6 MB |
+| gzip of the binary | 8.7 MB | 5.9 MB | 10.6 MB |
+| Frontend assets | 3.3 MB | 0.24 MB | 0.24 MB |
 
 The LAN-only build is smaller than the first version even with TLS, zstd,
-mDNS and WebSocket added: WebP gopher art and dropping robotgo and archiver
-paid for them. Internet sharing roughly doubles the binary, because tailcat
+mDNS and WebSocket added: dropping robotgo and archiver paid for them, and
+the gopher is now SVG (the global shortcut, the overlay and the private-item
+checks added no dependencies and the build still shrank by about 70 KB). Internet sharing roughly doubles the binary, because tailcat
 brings Tailscale's networking stack (WireGuard, gVisor's userspace TCP/IP,
 NAT traversal). `build/tailcat-tags.txt` already removes about 4 MB of
 Tailscale features tailcat does not use.

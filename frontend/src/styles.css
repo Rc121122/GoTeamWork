@@ -191,7 +191,7 @@ input:focus, textarea:focus { border-color: var(--accent); box-shadow: none; }
   text-align: center;
   padding: 32px;
 }
-.hero-gopher { height: 150px; margin-bottom: 12px; animation: bob 4s ease-in-out infinite; }
+.hero-gopher { display: flex; justify-content: center; margin-bottom: 8px; }
 @keyframes bob { 50% { transform: translateY(-6px); } }
 .choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 240px)); gap: 14px; margin-top: 16px; }
 .choice {
@@ -416,26 +416,221 @@ input:focus, textarea:focus { border-color: var(--accent); box-shadow: none; }
 }
 .wails-drop-target-active .drop-overlay { display: grid; }
 
-/* ---- clipboard HUD --------------------------------------------------------- */
+.entry-remove { margin-left: auto; border: 0; background: transparent; color: var(--muted); font-size: 11.5px; padding: 2px 6px; border-radius: var(--radius-sm); opacity: 0; transition: opacity 0.15s; }
+.entry:hover .entry-remove, .entry-remove:focus-visible { opacity: 1; }
+.entry-remove:hover { color: var(--danger); background: var(--bg-hover); }
 
-.hud {
-  --wails-draggable: drag;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px;
-  background: radial-gradient(circle at 50% 40%, #232833, var(--bg) 70%);
+.radio-group { border: 0; padding: 0; margin: 0 0 14px; display: flex; flex-direction: column; gap: 4px; }
+.radio-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); cursor: pointer; }
+.radio-row.on { border-color: var(--accent); background: rgba(92, 200, 230, 0.08); }
+.radio-row input { margin-top: 3px; accent-color: var(--accent); }
+.radio-row .hint { display: block; }
+
+/* ---- gopher (see components/Gopher.tsx) ------------------------------------- */
+
+.gopher {
+  --g-fur: #80d4e7;
+  --g-line: #2a6c82;
+  --g-belly: #d8f4fa;
+  --g-snout: #f4e4d2;
+  --g-pink: #ff8fa6;
+  --g-dark: #1d2830;
+  display: block;
+  overflow: visible;
+  flex: none;
 }
-.hud-gopher { --wails-draggable: no-drag; border: 0; background: transparent; padding: 0; border-radius: 50%; }
-.hud-gopher img { height: 170px; display: block; transition: transform 0.15s; }
-.hud-gopher:hover img { transform: scale(1.05) rotate(-2deg); }
-.hud-gopher.sending img { animation: bob 0.6s ease-in-out infinite; }
-.hud-gopher.sent img { transform: translateX(30px); opacity: 0.6; transition: transform 0.6s, opacity 0.6s; }
-.hud-caption { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; max-width: 100%; }
-.hud-preview { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.gopher .g-fur { fill: var(--g-fur); stroke: var(--g-line); stroke-width: 3; }
+.gopher .g-belly { fill: var(--g-belly); }
+.gopher .g-inner-ear { fill: var(--g-pink); opacity: 0.8; }
+.gopher .g-tuft { fill: none; stroke: var(--g-line); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.gopher .g-eye { fill: var(--g-dark); }
+.gopher .g-shine { fill: #fff; }
+.gopher .g-eye-closed { fill: none; stroke: var(--g-dark); stroke-width: 4; stroke-linecap: round; }
+.gopher .g-blush { fill: var(--g-pink); opacity: 0.55; transition: opacity 0.3s; }
+.gopher .g-snout { fill: var(--g-snout); stroke: var(--g-line); stroke-width: 2; }
+.gopher .g-nose { fill: #3a2a30; }
+.gopher .g-mouth { fill: none; stroke: #3a2a30; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.gopher .g-teeth rect { fill: #fff; stroke: var(--g-line); stroke-width: 1.6; }
+.gopher .g-paw { fill: var(--g-snout); stroke: var(--g-line); stroke-width: 2.5; }
+.gopher .g-shadow { fill: #000; opacity: 0.22; }
+
+/* Every part turns around its own joint. */
+.gopher .g-whole { transform-origin: 100px 205px; animation: g-breathe 3.2s ease-in-out infinite; }
+.gopher .g-head { transform-origin: 100px 200px; }
+.gopher .g-arm-l { transform-origin: 46px 124px; transition: transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.gopher .g-arm-r { transform-origin: 154px 124px; transition: transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.gopher .g-eyes-open { transform-origin: 100px 98px; animation: g-blink 4.6s infinite; }
+.gopher .g-pupils { transform: translate(var(--look-x), var(--look-y)); transition: transform 0.25s ease-out; }
+.gopher .g-eyes-open .g-eye { transform: translate(calc(var(--look-x) * 0.5), calc(var(--look-y) * 0.5)); transition: transform 0.25s ease-out; }
+
+@keyframes g-breathe { 50% { transform: translateY(-2px) scale(1.012, 0.99); } }
+@keyframes g-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+
+/* happy: arms up, a little hop */
+.g-happy .g-arm-l { transform: rotate(135deg); }
+.g-happy .g-arm-r { transform: rotate(-135deg); }
+.g-happy .g-whole { animation: g-hop 0.55s cubic-bezier(0.3, 0.7, 0.4, 1) 2; }
+.g-happy .g-blush { opacity: 0.85; }
+@keyframes g-hop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  20% { transform: translateY(2px) scale(1.06, 0.92); }
+  55% { transform: translateY(-14px) scale(0.96, 1.05); }
+}
+
+/* carry: arms hold something in front */
+.g-carry .g-arm-l { transform: rotate(-62deg); }
+.g-carry .g-arm-r { transform: rotate(62deg); }
+
+/* shy: paws over the eyes, a small shiver */
+.g-shy .g-arm-l { transform: translate(20px, -39px) rotate(-60deg); }
+.g-shy .g-arm-r { transform: translate(-20px, -39px) rotate(60deg); }
+.g-shy .g-head { animation: g-shiver 0.5s ease-in-out 3; }
+.g-shy .g-blush { opacity: 0.95; }
+@keyframes g-shiver { 25% { transform: rotate(-2deg); } 75% { transform: rotate(2deg); } }
+
+/* wave: right arm up and waving */
+.g-wave .g-arm-r { animation: g-wave 0.9s ease-in-out infinite; transition: none; }
+@keyframes g-wave { 0%, 100% { transform: rotate(-120deg); } 50% { transform: rotate(-155deg); } }
+
+/* throw: wind up, then toss */
+.g-throw .g-arm-r { animation: g-toss 0.6s cubic-bezier(0.5, 0, 0.3, 1) forwards; transition: none; }
+.g-throw .g-arm-l { transform: rotate(40deg); }
+@keyframes g-toss { 0% { transform: rotate(-150deg); } 60% { transform: rotate(-30deg); } 100% { transform: rotate(-50deg); } }
+
+/* sleepy: slow breaths, head tilted */
+.g-sleepy .g-whole { animation-duration: 5s; }
+.g-sleepy .g-head { transform: rotate(-5deg); }
+
+/* ---- overlay (see components/Overlay.tsx) ------------------------------------ */
+
+/* While the gopher is out, the window itself is see-through. */
+html.overlay, html.overlay body, html.overlay #app { background: transparent; }
+html.overlay .app, html.overlay .toasts { display: none; }
+
+.ov { position: fixed; inset: 0; --wails-draggable: no-drag; font-size: 13px; }
+.ov-scene { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 6px; }
+
+.ov-actor { position: relative; display: flex; justify-content: center; }
+.ov-actor .gopher { filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35)); }
+
+/* The card the gopher holds. */
+.ov-card {
+  display: flex; align-items: center; gap: 7px;
+  max-width: 190px; padding: 7px 10px;
+  border-radius: 10px;
+  background: #fffdf8; color: #24303a;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  font-weight: 700; font-size: 12px;
+}
+.ov-card-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-card-image { padding: 0; width: 86px; height: 64px; object-fit: cover; }
+.ov-held { position: absolute; left: 50%; bottom: 38px; transform: translateX(-50%); }
+
+/* Kind icons, drawn in CSS so they need no image files. */
+.ov-kind { flex: none; width: 18px; height: 20px; border-radius: 4px; position: relative; background: var(--accent); }
+.ov-kind::after { content: ""; position: absolute; inset: 5px 4px; border-top: 2px solid rgba(0, 0, 0, 0.45); border-bottom: 2px solid rgba(0, 0, 0, 0.45); }
+.ov-kind-image { background: linear-gradient(160deg, #ffd36e 0 35%, #5fd08c 35% 100%); }
+.ov-kind-image::after { inset: 4px auto auto 4px; width: 5px; height: 5px; border: 0; border-radius: 50%; background: #fff; }
+.ov-kind-files { background: #f2c14e; border-radius: 3px 6px 4px 4px; }
+.ov-kind-files::after { inset: -3px auto auto 0; width: 9px; height: 4px; border: 0; border-radius: 2px 2px 0 0; background: #f2c14e; }
+
+/* Speech bubble above the gopher. */
+.ov-bubble {
+  position: relative; z-index: 2;
+  max-width: calc(100% - 24px); margin-bottom: 4px; padding: 7px 12px;
+  border-radius: 14px; background: #fffdf8; color: #24303a;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  text-align: center; font-weight: 700;
+  animation: ov-pop 0.35s cubic-bezier(0.3, 1.5, 0.5, 1) 0.45s both;
+}
+.ov-bubble::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 12px; height: 12px; margin-left: -6px; background: inherit; transform: rotate(45deg); border-radius: 2px; }
+.ov-bubble-muted { color: #4a5763; }
+.ov-sub { display: block; font-weight: 400; font-size: 11.5px; color: #5d6873; margin-top: 2px; }
+.ov-check { color: #239a57; font-weight: 800; }
+.ov-error { color: var(--danger); }
+.ov-bubble .ov-error { color: #c23b35; }
+
+@keyframes ov-pop { from { opacity: 0; transform: translateY(8px) scale(0.85); } }
+
+/* shared: the card flies up from the pointer, the gopher pops up, grabs it
+   and dashes off with it. */
+.ov-grabs { animation: ov-rise 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) both, ov-dash 0.55s cubic-bezier(0.6, 0, 0.8, 0.4) 2.75s forwards; }
+.ov-grabs .ov-held { animation: ov-catch 0.6s cubic-bezier(0.3, 1.3, 0.5, 1) both; }
+.ov-returns { animation: ov-sink 0.5s ease-in 0.9s forwards; }
+.ov-returns .ov-held { animation: ov-drop 0.5s ease-in forwards; }
+.ov-runs { animation: ov-dash 0.55s cubic-bezier(0.6, 0, 0.8, 0.4) 0.7s forwards; }
+.ov-offers { animation: ov-rise 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+.ov-offers .ov-held { bottom: 46px; }
+.ov-peeks { animation: ov-rise 0.4s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+
+@keyframes ov-rise { from { transform: translateY(120%); } }
+@keyframes ov-sink { to { transform: translateY(130%); } }
+@keyframes ov-dash {
+  20% { transform: translateX(-10px) rotate(-4deg); }
+  100% { transform: translateX(260px) rotate(8deg); opacity: 0; }
+}
+@keyframes ov-catch {
+  0% { transform: translate(-50%, 140px) scale(0.6) rotate(-10deg); opacity: 0; }
+  40% { opacity: 1; }
+  100% { transform: translate(-50%, 0) scale(1) rotate(-3deg); }
+}
+@keyframes ov-drop { to { transform: translate(-50%, 120px) rotate(14deg); opacity: 0; } }
+
+.ov-undo {
+  position: absolute; right: 10px; bottom: 12px; z-index: 3;
+  min-width: 54px; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(20, 23, 30, 0.82); color: #fff; font-size: 12px; font-weight: 700;
+  animation: ov-pop 0.3s ease-out 0.7s both;
+  backdrop-filter: blur(6px);
+}
+.ov-undo:hover:not(:disabled) { background: rgba(40, 46, 58, 0.95); }
+.ov-actions { position: absolute; bottom: 10px; display: flex; gap: 6px; z-index: 3; animation: ov-pop 0.3s ease-out 0.5s both; }
+.ov-actions .ghost { background: rgba(20, 23, 30, 0.82); color: #fff; }
+
+/* picker */
+.ov-picker { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: 8px; }
+.ov-panel {
+  position: relative; width: 100%; max-height: calc(100% - 52px);
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 14px 12px 10px; border-radius: 18px;
+  background: rgba(24, 27, 34, 0.94); border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(14px);
+  animation: ov-panel 0.32s cubic-bezier(0.3, 1.3, 0.5, 1) both;
+}
+@keyframes ov-panel { from { opacity: 0; transform: translateY(18px) scale(0.96); } }
+.ov-peek { position: absolute; top: -66px; left: 14px; animation: ov-peek 0.5s cubic-bezier(0.3, 1.5, 0.5, 1) 0.15s both; }
+@keyframes ov-peek { from { transform: translateY(50px); opacity: 0; } }
+.ov-head { padding-left: 104px; min-height: 30px; }
+.ov-head h2 { font-size: 15px; margin: 0; }
+.ov-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; overflow: auto; }
+.ov-list li { animation: ov-row-in 0.3s ease-out both; }
+.ov-list li:nth-child(2) { animation-delay: 40ms; }
+.ov-list li:nth-child(3) { animation-delay: 80ms; }
+.ov-list li:nth-child(4) { animation-delay: 120ms; }
+.ov-list li:nth-child(5) { animation-delay: 160ms; }
+@keyframes ov-row-in { from { opacity: 0; transform: translateX(-10px); } }
+.ov-row {
+  width: 100%; display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; border-radius: 11px; border: 1px solid transparent;
+  background: transparent; color: var(--text); text-align: left;
+  transition: background 0.12s, border-color 0.12s, transform 0.12s;
+}
+.ov-row.selected { background: rgba(92, 200, 230, 0.12); border-color: rgba(92, 200, 230, 0.45); }
+.ov-row.is-ready { animation: ov-toss 0.55s cubic-bezier(0.5, 0, 0.3, 1) forwards; }
+@keyframes ov-toss { 40% { transform: translateY(-4px) scale(1.02); } 100% { transform: translateY(14px) scale(0.92); opacity: 0.35; } }
+.ov-num { flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 800; color: var(--muted); background: rgba(255, 255, 255, 0.06); }
+.ov-row.selected .ov-num { color: var(--accent-ink); background: var(--accent); }
+.ov-thumb { flex: none; width: 34px; height: 28px; border-radius: 6px; object-fit: cover; }
+.ov-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ov-row-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-row-meta { font-size: 11.5px; color: var(--muted); }
+.ov-row-progress { display: block; margin-top: 4px; height: 4px; }
+.ov-empty { padding: 14px 6px 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.ov-empty p { margin: 0 0 6px; }
+.ov-foot { display: flex; gap: 12px; justify-content: flex-end; font-size: 11px; color: var(--muted); padding: 2px 4px 0; }
+.ov-foot kbd { font-size: 10px; min-width: 16px; padding: 0 4px; margin-right: 3px; }
 
 /* ---- loaders (see components/Loaders.tsx) ------------------------------------ */
 

@@ -1,5 +1,5 @@
-import gopher from "../assets/gopher/gopher_original.webp";
 import { useShortcuts } from "../hooks/shortcuts";
+import Gopher from "./Gopher";
 
 interface Props {
   onHost: () => void;
@@ -14,9 +14,11 @@ export default function StartScreen({ onHost, onJoin }: Props) {
   ]);
   return (
     <div className="center-screen">
-      <img src={gopher} alt="" className="hero-gopher" />
+      <div className="hero-gopher">
+        <Gopher mood="wave" size={120} />
+      </div>
       <h1>GoTeamWork</h1>
-      <p className="muted">Share clipboards, files and chat with people on your network. Everything is encrypted.</p>
+      <p className="muted">Copy on one computer, paste on your teammate's. Files, pictures and text, always sent encrypted.</p>
       <div className="choice-grid">
         <button className="choice" onClick={onJoin} autoFocus>
           <span className="choice-title">Join a host</span>

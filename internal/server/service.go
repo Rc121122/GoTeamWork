@@ -595,6 +595,39 @@ func (s *Service) memberLocked(userID, roomID string) (*model.User, *model.Room,
 	return u, r, nil
 }
 
+// Retract lets the user who shared an item take it back: its content is
+// deleted from the host and everyone in the room sees it as removed. Chat
+// messages cannot be retracted.
+func (s *Service) Retract(userID, entryID string) (model.Entry, error) {
+	var o outbox
+	defer s.flush(&o)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, ok := s.history.Find(entryID)
+	if !ok {
+		return model.Entry{}, errf(ErrNotFound, "shared item not found")
+	}
+	if e.UserID != userID {
+		return model.Entry{}, errf(ErrForbidden, "only the person who shared this item can remove it")
+	}
+	switch e.Kind() {
+	case model.KindChat:
+		return model.Entry{}, errf(ErrInvalid, "chat messages cannot be removed")
+	case model.KindRemoved:
+		return e, nil
+	}
+	s.releaseLocked(entryID)
+	updated, err := s.history.Replace(entryID, &model.Removed{Was: e.Kind()})
+	if err != nil {
+		return model.Entry{}, errf(ErrNotFound, "shared item not found")
+	}
+	if r, ok := s.rooms[e.RoomID]; ok {
+		o.send(r.UserIDs, model.EventEntryUpdated, updated)
+	}
+	return updated, nil
+}
+
 // --- file content --------------------------------------------------------
 
 // AttachContent records the stored stream behind a Files entry and marks it

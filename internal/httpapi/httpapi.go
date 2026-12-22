@@ -103,6 +103,7 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /api/rooms/{room}/entries", a.authed(a.post))
 	mux.HandleFunc("PUT /api/entries/{entry}/content", a.authed(a.upload))
 	mux.HandleFunc("POST /api/entries/{entry}/failed", a.authed(a.failed))
+	mux.HandleFunc("DELETE /api/entries/{entry}", a.authed(a.retract))
 	mux.HandleFunc("GET /api/entries/{entry}/content", a.authed(a.download))
 	mux.HandleFunc("GET /api/events", a.authed(a.events))
 
@@ -456,6 +457,16 @@ func removeSoon(path string) {
 // FailRequest reports that a share could not be uploaded.
 type FailRequest struct {
 	Reason string `json:"reason"`
+}
+
+// retract removes an item its sharer took back.
+func (a *api) retract(w http.ResponseWriter, r *http.Request, uid string) {
+	e, err := a.Service.Retract(uid, r.PathValue("entry"))
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, e)
 }
 
 func (a *api) failed(w http.ResponseWriter, r *http.Request, uid string) {

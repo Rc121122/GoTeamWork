@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Quit } from "../../wailsjs/runtime/runtime";
 import { backend, errorText } from "../api/backend";
-import type { Invite, JoinRequestPayload, Room, User } from "../api/types";
+import type { CopyMode, Invite, JoinRequestPayload, Room, ShortcutInfo, User } from "../api/types";
 import { formatCombo, useShortcuts } from "../hooks/shortcuts";
 import { useToast } from "./Toasts";
 import { SkeletonRows } from "./Loaders";
@@ -173,22 +174,45 @@ export function ShortcutHelp({ rows, onClose }: { rows: ShortcutRow[]; onClose: 
 }
 
 /** App settings. */
-export function Settings({ hud, onHud, onClose }: { hud: boolean; onHud: (on: boolean) => void; onClose: () => void }) {
+export function Settings({ copyMode, onCopyMode, onClose }: { copyMode: CopyMode; onCopyMode: (m: CopyMode) => void; onClose: () => void }) {
   const toast = useToast();
   const [folder, setFolder] = useState("");
+  const [shortcut, setShortcut] = useState<ShortcutInfo | null>(null);
   useShortcuts([{ combo: "escape", label: "Close", run: onClose }]);
   useEffect(() => {
     backend.downloadsFolder().then(setFolder).catch(() => {});
+    backend.shortcutInfo().then(setShortcut).catch(() => {});
   }, []);
+  const modes: { id: CopyMode; title: string; hint: string }[] = [
+    { id: "auto", title: "Share automatically", hint: "The gopher grabs it and shares it with your room. You can undo for a few seconds." },
+    { id: "ask", title: "Ask me first", hint: "The gopher offers to share; nothing goes without a click." },
+    { id: "off", title: "Off", hint: "Copying does nothing. Share from the room instead." },
+  ];
   return (
     <Modal title="Settings" onClose={onClose}>
-      <label className="switch-row">
-        <input type="checkbox" checked={hud} onChange={(e) => onHud(e.target.checked)} />
-        <span>
-          Show the share gopher when I copy something
-          <span className="hint">Click it, or press Enter, to share what you copied.</span>
-        </span>
-      </label>
+      <fieldset className="setting radio-group">
+        <legend className="label">When I copy something in another app</legend>
+        {modes.map((m) => (
+          <label key={m.id} className={`radio-row ${copyMode === m.id ? "on" : ""}`}>
+            <input type="radio" name="copy-mode" checked={copyMode === m.id} onChange={() => onCopyMode(m.id)} />
+            <span>
+              {m.title}
+              <span className="hint">{m.hint}</span>
+            </span>
+          </label>
+        ))}
+        <span className="hint">Anything a password manager marks as private is never shared.</span>
+      </fieldset>
+      <div className="setting">
+        <span className="label">Paste from the team</span>
+        {shortcut?.available ? (
+          <span className="hint">
+            Press <kbd>{shortcut.label}</kbd> in any app to see the room's five newest items and pick one to paste.
+          </span>
+        ) : (
+          <span className="hint">{shortcut?.problem ?? "Checking…"} The Team clipboard button in a room opens the same list.</span>
+        )}
+      </div>
       <div className="setting">
         <span className="label">Downloads are saved to</span>
         <code className="path">{folder}</code>
@@ -205,6 +229,11 @@ export function Settings({ hud, onHud, onClose }: { hud: boolean; onHud: (on: bo
         >
           Forget trusted hosts
         </button>
+      </div>
+      <div className="setting">
+        <span className="label">Running in the background</span>
+        <span className="hint">Closing the window keeps GoTeamWork running so the gopher keeps working. Open the app again to bring the window back.</span>
+        <button className="ghost small danger-text" onClick={() => Quit()}>Quit GoTeamWork</button>
       </div>
     </Modal>
   );

@@ -32,14 +32,24 @@ var version = "dev"
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	a := app.New(app.Options{Version: version, Log: logger})
+	const minW, minH = 820, 560
+	a := app.New(app.Options{Version: version, Log: logger, MinWidth: minW, MinHeight: minH})
+	rt := &wailsRuntime{}
 
 	err := wails.Run(&options.App{
-		Title:            "GoTeamWork",
-		Width:            1080,
-		Height:           760,
-		MinWidth:         820,
-		MinHeight:        560,
+		Title:     "GoTeamWork",
+		Width:     1080,
+		Height:    760,
+		MinWidth:  minW,
+		MinHeight: minH,
+		// Closing the window keeps the app running, so the clipboard gopher
+		// keeps working; Quit (⌘Q, or Quit in the sidebar) ends it. Opening
+		// the app again brings the window back.
+		HideWindowOnClose: true,
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId:               "io.github.rc121122.goteamwork",
+			OnSecondInstanceLaunch: func(options.SecondInstanceData) { rt.ShowWindow() },
+		},
 		AssetServer:      &assetserver.Options{Assets: assets},
 		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0},
 		// The app draws its own title bar. On macOS the window keeps its
@@ -61,12 +71,14 @@ func main() {
 			TitleBar: mac.TitleBarHiddenInset(),
 		},
 		Windows: &windows.Options{
+			// Transparent but not translucent, so the gopher overlay floats
+			// on its own instead of on a frosted rectangle.
 			WebviewIsTransparent:              true,
-			WindowIsTranslucent:               true,
 			DisableFramelessWindowDecorations: true,
 		},
 		OnStartup: func(ctx context.Context) {
-			app.Start(a, ctx, wailsRuntime{ctx})
+			rt.ctx = ctx
+			app.Start(a, ctx, rt)
 			runtime.OnFileDrop(ctx, func(_, _ int, paths []string) { app.HandleDrop(a, paths) })
 		},
 		OnShutdown: func(context.Context) { app.Stop(a) },
@@ -79,11 +91,17 @@ func main() {
 }
 
 // wailsRuntime adapts the Wails runtime to app.Runtime.
-type wailsRuntime struct{ ctx context.Context }
+type wailsRuntime struct {
+	ctx context.Context
 
-func (w wailsRuntime) Emit(event string, data any) { runtime.EventsEmit(w.ctx, event, data) }
+	// The window's size and place before PlaceWindow shrank it.
+	placed     bool
+	w, h, x, y int
+}
 
-func (w wailsRuntime) OpenPath(path string) {
+func (w *wailsRuntime) Emit(event string, data any) { runtime.EventsEmit(w.ctx, event, data) }
+
+func (w *wailsRuntime) OpenPath(path string) {
 	// Opening a folder URL shows it in Finder or Explorer; for a file we open
 	// its folder rather than launching the file.
 	if info, err := os.Stat(path); err == nil && !info.IsDir() {
@@ -92,6 +110,40 @@ func (w wailsRuntime) OpenPath(path string) {
 	runtime.BrowserOpenURL(w.ctx, "file://"+filepath.ToSlash(path))
 }
 
-func (w wailsRuntime) PickFiles(title string) ([]string, error) {
+func (w *wailsRuntime) PickFiles(title string) ([]string, error) {
 	return runtime.OpenMultipleFilesDialog(w.ctx, runtime.OpenDialogOptions{Title: title})
+}
+
+func (w *wailsRuntime) SetMinSize(width, height int) { runtime.WindowSetMinSize(w.ctx, width, height) }
+
+func (w *wailsRuntime) ShowWindow() {
+	runtime.WindowUnminimise(w.ctx)
+	runtime.WindowShow(w.ctx)
+}
+
+// PlaceWindow is the overlay for Linux, using portable window calls.
+func (w *wailsRuntime) PlaceWindow(on bool, width, height, x, y int, hasXY bool) {
+	if !on {
+		if !w.placed {
+			return
+		}
+		w.placed = false
+		runtime.WindowSetAlwaysOnTop(w.ctx, false)
+		runtime.WindowSetSize(w.ctx, w.w, w.h)
+		runtime.WindowSetPosition(w.ctx, w.x, w.y)
+		return
+	}
+	if !w.placed {
+		w.w, w.h = runtime.WindowGetSize(w.ctx)
+		w.x, w.y = runtime.WindowGetPosition(w.ctx)
+		w.placed = true
+	}
+	runtime.WindowSetSize(w.ctx, width, height)
+	if hasXY {
+		runtime.WindowSetPosition(w.ctx, max(0, x), max(0, y))
+	} else {
+		runtime.WindowCenter(w.ctx)
+	}
+	runtime.WindowShow(w.ctx)
+	runtime.WindowSetAlwaysOnTop(w.ctx, true)
 }

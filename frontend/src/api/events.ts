@@ -3,11 +3,11 @@
 import { useEffect, useRef } from "react";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import type {
-  ClipboardHint,
   ConnectionState,
   HostEvent,
   HostEventType,
   Notice,
+  OverlayState,
   TransferState,
 } from "./types";
 
@@ -16,7 +16,7 @@ interface EventMap {
   "gtw:connection": ConnectionState;
   "gtw:transfer": TransferState;
   "gtw:host": null;
-  "gtw:clipboard": ClipboardHint;
+  "gtw:overlay": OverlayState;
   "gtw:notice": Notice;
 }
 

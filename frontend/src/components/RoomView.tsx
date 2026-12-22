@@ -126,7 +126,7 @@ export default function RoomView({ me, room, onRoomChange, onLeft }: Props) {
   };
 
   useShortcuts([
-    { combo: "mod+shift+v", label: "Share clipboard", run: () => void shareClipboard() },
+    { combo: "mod+shift+c", label: "Share clipboard", run: () => void shareClipboard() },
     { combo: "mod+o", label: "Share files", run: () => void shareFiles() },
     { combo: "mod+i", label: "Invite", run: () => setInviting(true) },
     { combo: "/", label: "Focus chat", run: () => input.current?.focus() },
@@ -144,7 +144,8 @@ export default function RoomView({ me, room, onRoomChange, onLeft }: Props) {
           </span>
         </div>
         <div className="toolbar">
-          <button className="secondary" onClick={() => void shareClipboard()} title={formatCombo("mod+shift+v")}>Share clipboard</button>
+          <button className="secondary" onClick={() => void shareClipboard()} title={formatCombo("mod+shift+c")}>Share clipboard</button>
+          <button className="secondary" onClick={() => void backend.showPicker()} title="Pick a team item to paste">Team clipboard</button>
           <button className="secondary" onClick={() => void shareFiles()} title={formatCombo("mod+o")}>Share files</button>
           <button className="secondary" onClick={() => setInviting(true)} title={formatCombo("mod+i")}>Invite</button>
           <button className="ghost" onClick={() => void leave()}>Leave</button>
@@ -198,7 +199,7 @@ export default function RoomView({ me, room, onRoomChange, onLeft }: Props) {
             )}
             {loaded && shared.length === 0 && (
               <p className="empty">
-                Copy something and click the gopher, press {formatCombo("mod+shift+v")}, or drop files on the window.
+                Copy something in any app and the gopher shares it here. You can also drop files on the window.
               </p>
             )}
             {shared.map((e) => (
@@ -212,6 +213,7 @@ export default function RoomView({ me, room, onRoomChange, onLeft }: Props) {
                 onDownload={act(() => backend.download(e.id))}
                 onCancel={() => void backend.cancelTransfer(e.id)}
                 onReveal={(p) => void backend.revealPath(p).catch((err) => toast(errorText(err), "error"))}
+                onRemove={act(() => backend.retractEntry(e.id), "Taken back")}
               />
             ))}
           </div>

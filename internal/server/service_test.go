@@ -478,3 +478,41 @@ func TestConcurrentUse(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestRetract(t *testing.T) {
+	f := newFixture(t)
+	a, b := f.user(t, "A"), f.user(t, "B")
+	r, _ := f.svc.CreateRoom(a.ID, "R")
+	f.svc.RequestJoin(b.ID, r.ID)
+	f.svc.ApproveJoin(a.ID, b.ID, r.ID)
+
+	files, _ := f.svc.Post(a.ID, r.ID, &model.Files{Entries: []model.FileEntry{{Name: "x"}}})
+	f.svc.AttachContent(a.ID, files.ID, Content{Path: "/tmp/secret"})
+	chat, _ := f.svc.Post(a.ID, r.ID, &model.Chat{Text: "hi"})
+
+	_, err := f.svc.Retract(b.ID, files.ID)
+	mustKind(t, err, ErrForbidden)
+	_, err = f.svc.Retract(a.ID, chat.ID)
+	mustKind(t, err, ErrInvalid)
+
+	f.rec.reset()
+	e, err := f.svc.Retract(a.ID, files.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rm, ok := e.Body.(*model.Removed); !ok || rm.Was != model.KindFiles {
+		t.Fatalf("body = %#v, want Removed{files}", e.Body)
+	}
+	if !slices.Contains(f.removed, "/tmp/secret") {
+		t.Fatal("stored content was not deleted")
+	}
+	if got := f.rec.last(t, model.EventEntryUpdated); !slices.Contains(got.to, b.ID) {
+		t.Fatalf("entry_updated sent to %v", got.to)
+	}
+	if _, _, err := f.svc.ContentFor(b.ID, files.ID); err == nil {
+		t.Fatal("content still served after removal")
+	}
+	// Clients may never post a removed body themselves.
+	_, err = f.svc.Post(a.ID, r.ID, &model.Removed{Was: model.KindText})
+	mustKind(t, err, ErrInvalid)
+}

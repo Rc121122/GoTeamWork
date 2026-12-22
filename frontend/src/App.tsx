@@ -1,27 +1,18 @@
-import { useCallback, useRef, useState } from "react";
-import {
-  WindowCenter,
-  WindowGetPosition,
-  WindowGetSize,
-  WindowSetAlwaysOnTop,
-  WindowSetPosition,
-  WindowSetSize,
-  WindowShow,
-} from "../wailsjs/runtime/runtime";
+import { useCallback, useEffect, useState } from "react";
 import { backend } from "./api/backend";
 import { useAppEvent, useHostEvent } from "./api/events";
 import type {
-  ClipboardHint,
   ConnectionState,
+  CopyMode,
   HostInfo,
   Invite,
   JoinRequestPayload,
+  OverlayState,
   Room,
   SessionInfo,
 } from "./api/types";
 import HostPanel from "./components/HostPanel";
 import HostSetup from "./components/HostSetup";
-import HUD from "./components/HUD";
 import JoinScreen from "./components/JoinScreen";
 import Lobby from "./components/Lobby";
 import { InvitePrompt, JoinRequestPrompt, Settings, ShortcutHelp, type ShortcutRow } from "./components/Modals";
@@ -31,10 +22,16 @@ import TitleBar from "./components/TitleBar";
 import { useToast } from "./components/Toasts";
 import { formatCombo, useShortcuts } from "./hooks/shortcuts";
 import { Dots } from "./components/Loaders";
+import Overlay from "./components/Overlay";
 
 type Screen = "start" | "host-setup" | "join" | "lobby" | "room" | "host";
 
-const HUD_SIZE = 300;
+function storedCopyMode(): CopyMode {
+  const v = localStorage.getItem("gtw.copy");
+  if (v === "ask" || v === "off") return v;
+  if (localStorage.getItem("gtw.hud") === "off") return "off"; // the old setting
+  return "auto";
+}
 
 const SHORTCUTS: ShortcutRow[] = [
   { combo: "mod+1", label: "Lobby" },
@@ -42,10 +39,10 @@ const SHORTCUTS: ShortcutRow[] = [
   { combo: "mod+3", label: "Host panel (when hosting)" },
   { combo: "mod+n", label: "New room (in the lobby)" },
   { combo: "/", label: "Write a chat message" },
-  { combo: "mod+shift+v", label: "Share your clipboard" },
+  { combo: "mod+shift+c", label: "Share your clipboard" },
   { combo: "mod+o", label: "Share files" },
   { combo: "mod+i", label: "Invite someone to the room" },
-  { combo: "enter", label: "Accept / approve a prompt, share from the gopher" },
+  { combo: "enter", label: "Accept / approve a prompt" },
   { combo: "escape", label: "Decline, close, go back" },
   { combo: "mod+,", label: "Settings" },
   { combo: "?", label: "This list" },
@@ -60,11 +57,10 @@ export default function App() {
   const [conn, setConn] = useState<ConnectionState>({ state: "offline" });
   const [invites, setInvites] = useState<Invite[]>([]);
   const [requests, setRequests] = useState<JoinRequestPayload[]>([]);
-  const [hud, setHud] = useState<ClipboardHint | null>(null);
-  const [hudOn, setHudOn] = useState(localStorage.getItem("gtw.hud") !== "off");
+  const [overlay, setOverlay] = useState<OverlayState>({ mode: "none", shortcut: "" });
+  const [copyMode, setCopyModeState] = useState<CopyMode>(storedCopyMode);
   const [showHelp, setShowHelp] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const savedWindow = useRef<{ w: number; h: number; x: number; y: number } | null>(null);
 
   // --- session lifecycle ---------------------------------------------------
 
@@ -72,7 +68,6 @@ export default function App() {
     setSession(s);
     setConn({ state: "online" });
     setScreen("lobby");
-    backend.setClipboardHUD(hudOn);
   };
 
   const enterRoom = (r: Room) => {
@@ -121,44 +116,33 @@ export default function App() {
     }).catch(() => {});
   });
 
-  // --- the share HUD ---------------------------------------------------------
+  // --- the clipboard gopher ---------------------------------------------------
 
-  const openHud = async (hint: ClipboardHint) => {
-    if (!hudOn || !session || !room || hud) return;
-    try {
-      const [size, pos] = await Promise.all([WindowGetSize(), WindowGetPosition()]);
-      savedWindow.current = { w: size.w, h: size.h, x: pos.x, y: pos.y };
-    } catch {
-      savedWindow.current = null;
-    }
-    setHud(hint);
-    WindowSetSize(HUD_SIZE, HUD_SIZE);
-    if (hint.hasXY) {
-      WindowSetPosition(Math.max(0, hint.screenX - HUD_SIZE / 2), Math.max(0, hint.screenY - HUD_SIZE - 16));
-    }
-    WindowShow();
-    WindowSetAlwaysOnTop(true);
+  useEffect(() => {
+    void backend.setCopyMode(copyMode);
+  }, [copyMode]);
+  const setCopyMode = (m: CopyMode) => {
+    localStorage.setItem("gtw.copy", m);
+    setCopyModeState(m);
   };
 
-  const closeHud = useCallback(() => {
-    setHud(null);
-    WindowSetAlwaysOnTop(false);
-    const w = savedWindow.current;
-    if (w) {
-      WindowSetSize(w.w, w.h);
-      WindowSetPosition(w.x, w.y);
-    } else {
-      WindowCenter();
-    }
+  // Copies made inside the app (a join code, a message) are not shares.
+  useEffect(() => {
+    const focus = () => void backend.setWindowFocused(true);
+    const blur = () => void backend.setWindowFocused(false);
+    window.addEventListener("focus", focus);
+    window.addEventListener("blur", blur);
+    void backend.setWindowFocused(document.hasFocus());
+    return () => {
+      window.removeEventListener("focus", focus);
+      window.removeEventListener("blur", blur);
+    };
   }, []);
 
-  useAppEvent("gtw:clipboard", (hint) => void openHud(hint));
-
-  const toggleHud = (on: boolean) => {
-    setHudOn(on);
-    localStorage.setItem("gtw.hud", on ? "on" : "off");
-    backend.setClipboardHUD(on);
-  };
+  useAppEvent("gtw:overlay", (st) => setOverlay(st));
+  useEffect(() => {
+    document.documentElement.classList.toggle("overlay", overlay.mode !== "none");
+  }, [overlay.mode]);
 
   // --- shortcuts -------------------------------------------------------------
 
@@ -169,11 +153,9 @@ export default function App() {
     { combo: "mod+1", label: "Lobby", run: () => connected && setScreen("lobby") },
     { combo: "mod+2", label: "Room", run: () => room && setScreen("room") },
     { combo: "mod+3", label: "Host", run: () => host && setScreen("host") },
-  ], !hud && !showHelp && !showSettings && invites.length === 0 && requests.length === 0);
+  ], overlay.mode === "none" && !showHelp && !showSettings && invites.length === 0 && requests.length === 0);
 
   // --- render ----------------------------------------------------------------
-
-  if (hud) return <HUD hint={hud} onClose={closeHud} />;
 
   const status = session
     ? conn.state === "online"
@@ -184,6 +166,7 @@ export default function App() {
     : undefined;
 
   return (
+    <>
     <div className="app" style={{ ["--wails-drop-target" as string]: "drop" }}>
       <TitleBar title="GoTeamWork" status={status} />
       <div className="layout">
@@ -257,7 +240,9 @@ export default function App() {
         <JoinRequestPrompt key={requests[0].requesterId + requests[0].roomId} req={requests[0]} onDone={() => setRequests((q) => q.slice(1))} />
       )}
       {showHelp && <ShortcutHelp rows={SHORTCUTS} onClose={() => setShowHelp(false)} />}
-      {showSettings && <Settings hud={hudOn} onHud={toggleHud} onClose={() => setShowSettings(false)} />}
+      {showSettings && <Settings copyMode={copyMode} onCopyMode={setCopyMode} onClose={() => setShowSettings(false)} />}
     </div>
+    {overlay.mode !== "none" && <Overlay state={overlay} />}
+    </>
   );
 }

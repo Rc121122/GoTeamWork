@@ -12,19 +12,21 @@
 //	gtw:connection  connection state changes, ConnectionState
 //	gtw:transfer    upload and download progress, TransferState
 //	gtw:host        the hosted server changed; refetch HostOverview
-//	gtw:clipboard   clipboard captured; show the share HUD, ClipboardHint
+//	gtw:overlay     the clipboard gopher appears or goes, OverlayState
 //	gtw:notice      a message for the user, Notice
 package app
 
 import (
 	"context"
 	"errors"
-	"github.com/Rc121122/GoTeamWork/internal/remote"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/Rc121122/GoTeamWork/internal/overlay"
+	"github.com/Rc121122/GoTeamWork/internal/remote"
 )
 
 // Event names sent to the frontend.
@@ -33,7 +35,7 @@ const (
 	EventConnection = "gtw:connection"
 	EventTransfer   = "gtw:transfer"
 	EventHostChange = "gtw:host"
-	EventClipboard  = "gtw:clipboard"
+	EventOverlay    = "gtw:overlay"
 	EventNotice     = "gtw:notice"
 )
 
@@ -52,6 +54,15 @@ type Runtime interface {
 	OpenPath(path string)
 	// PickFiles shows a file picker and returns the chosen paths.
 	PickFiles(title string) ([]string, error)
+	// SetMinSize sets the window's minimum size; the overlay lifts it.
+	SetMinSize(width, height int)
+	// PlaceWindow is the portable overlay for platforms the overlay package
+	// does not handle natively: on=true saves the window's size and place,
+	// then shows it small at x, y (centred when hasXY is false) above other
+	// windows; on=false puts it back.
+	PlaceWindow(on bool, width, height, x, y int, hasXY bool)
+	// ShowWindow brings the main window up.
+	ShowWindow()
 }
 
 // Options configure the app. Zero values pick sensible defaults.
@@ -60,6 +71,8 @@ type Options struct {
 	DataDir      string // stored shares when hosting; default <user cache>/GoTeamWork
 	DownloadsDir string // received files; default ~/Downloads/GoTeamWork
 	Port         int    // preferred host port; default DefaultPort
+	MinWidth     int    // the main window's minimum size, restored after the overlay
+	MinHeight    int
 	Version      string
 	Log          *slog.Logger
 
@@ -84,7 +97,12 @@ type App struct {
 
 	known *knownHosts
 	clip  *clipWatch
+	ov    *overlayCtl
 	xfers *transfers
+	saved map[string][]string // entry ID -> where its files were downloaded
+
+	hotkeyErr error
+	hotkeyOn  bool
 }
 
 // New returns an App. Call Start before use.
@@ -94,6 +112,9 @@ func New(opts Options) *App {
 	}
 	if opts.Port == 0 {
 		opts.Port = DefaultPort
+	}
+	if opts.MinWidth == 0 {
+		opts.MinWidth, opts.MinHeight = 820, 560
 	}
 	if opts.Version == "" {
 		opts.Version = "dev"
@@ -119,7 +140,7 @@ func New(opts Options) *App {
 			opts.DownloadsDir = filepath.Join(os.TempDir(), "GoTeamWork-downloads")
 		}
 	}
-	a := &App{opts: opts}
+	a := &App{opts: opts, ov: &overlayCtl{}, saved: map[string][]string{}}
 	a.known = loadKnownHosts(filepath.Join(opts.ConfigDir, "known-hosts.json"))
 	a.xfers = newTransfers()
 	return a
@@ -131,6 +152,8 @@ func Start(a *App, ctx context.Context, rt Runtime) {
 	a.ctx, a.stop = context.WithCancel(ctx)
 	a.rt = rt
 	a.clip = startClipWatch(a.ctx, a)
+	go a.startHotkey()
+	overlay.KeepReachable()
 }
 
 // Stop shuts everything down: transfers, the session and the host.

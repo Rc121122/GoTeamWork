@@ -5,12 +5,16 @@
 import * as Go from "../../wailsjs/go/app/App";
 import type {
   ConnectRequest,
+  CopyMode,
   Entry,
   FoundHost,
   HostInfo,
   HostOverview,
   Invite,
+  PasteResult,
+  RecentItem,
   Room,
+  ShortcutInfo,
   SessionInfo,
   User,
 } from "./types";
@@ -58,6 +62,16 @@ export const backend = {
   shareFiles: (paths: string[]) => as<Entry>(Go.ShareFiles(paths)),
   pickAndShareFiles: () => as<Entry | null>(Go.PickAndShareFiles()),
   copyEntry: (roomId: string, entryId: string) => as<void>(Go.CopyEntry(roomId, entryId)),
+  retractEntry: (entryId: string) => as<void>(Go.RetractEntry(entryId)),
+
+  // the clipboard gopher
+  recentItems: () => as<RecentItem[]>(Go.RecentItems()),
+  pasteItem: (entryId: string) => as<PasteResult>(Go.PasteItem(entryId)),
+  closeOverlay: () => Go.CloseOverlay(),
+  openMainWindow: () => Go.OpenMainWindow(),
+  showPicker: () => Go.ShowPicker(),
+  shortcutInfo: () => as<ShortcutInfo>(Go.ShortcutInfo()),
+  setWindowFocused: (focused: boolean) => Go.SetWindowFocused(focused),
 
   // files
   download: (entryId: string) => as<string[]>(Go.Download(entryId)),
@@ -66,7 +80,7 @@ export const backend = {
   downloadsFolder: () => Go.DownloadsFolder(),
 
   // settings
-  setClipboardHUD: (on: boolean) => Go.SetClipboardHUD(on),
+  setCopyMode: (mode: CopyMode) => Go.SetCopyMode(mode),
 };
 
 /** Turns a rejected call into a message for a toast. */

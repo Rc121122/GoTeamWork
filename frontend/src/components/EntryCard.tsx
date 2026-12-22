@@ -25,16 +25,23 @@ interface Props {
   onDownload: () => void;
   onCancel: () => void;
   onReveal: (path: string) => void;
+  /** Set for your own items: take the item back. */
+  onRemove?: () => void;
 }
 
 /** One shared item: text, image or files, with its actions. */
-export default function EntryCard({ entry, mine, upload, download, onCopy, onDownload, onCancel, onReveal }: Props) {
+export default function EntryCard({ entry, mine, upload, download, onCopy, onDownload, onCancel, onReveal, onRemove }: Props) {
   return (
     <article className={`entry entry-${entry.kind}`}>
       <header className="entry-head">
         <span className={`kind-icon kind-${entry.kind}`} aria-hidden />
         <span className="entry-author">{mine ? "You" : entry.userName}</span>
         <span className="muted small">{timeOf(entry.time)}</span>
+        {mine && onRemove && (
+          <button className="entry-remove" onClick={onRemove} title="Take this back: nobody can paste it any more" aria-label="Remove">
+            Remove
+          </button>
+        )}
       </header>
       {entry.kind === "text" && (
         <>
@@ -70,7 +77,7 @@ function Progress({ t }: { t: TransferState }) {
   );
 }
 
-function FilesBody({ entry, mine, upload, download, onDownload, onCancel, onReveal }: Omit<Props, "onCopy" | "entry"> & { entry: Extract<SharedEntry, { kind: "files" }> }) {
+function FilesBody({ entry, mine, upload, download, onDownload, onCancel, onReveal }: Omit<Props, "onCopy" | "entry" | "onRemove"> & { entry: Extract<SharedEntry, { kind: "files" }> }) {
   const b = entry.body;
   const shown = b.entries.slice(0, 5);
   const saved = download?.state === "done" ? download.paths ?? [] : [];
