@@ -88,10 +88,6 @@ export default function Gopher({ mood = "idle", size = 120, look = 0, lookY = 0,
           <ellipse cx="100" cy="124" rx="21" ry="15" className="g-snout" />
           <path className="g-nose" d="M93 115 Q100 111 107 115 Q107 121 100 123 Q93 121 93 115 Z" />
           <path className="g-mouth" d="M100 123 L100 127 M92 127 Q96 131 100 127 Q104 131 108 127" />
-          <g className="g-teeth">
-            <rect x="93.5" y="129" width="6.5" height="9" rx="2" />
-            <rect x="100" y="129" width="6.5" height="9" rx="2" />
-          </g>
         </g>
 
         <g className="g-arm g-arm-l">

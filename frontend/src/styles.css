@@ -450,7 +450,6 @@ input:focus, textarea:focus { border-color: var(--accent); box-shadow: none; }
 .gopher .g-snout { fill: var(--g-snout); stroke: var(--g-line); stroke-width: 2; }
 .gopher .g-nose { fill: #3a2a30; }
 .gopher .g-mouth { fill: none; stroke: #3a2a30; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.gopher .g-teeth rect { fill: #fff; stroke: var(--g-line); stroke-width: 1.6; }
 .gopher .g-paw { fill: var(--g-snout); stroke: var(--g-line); stroke-width: 2.5; }
 .gopher .g-shadow { fill: #000; opacity: 0.22; }
 
