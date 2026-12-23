@@ -481,8 +481,8 @@ input:focus, textarea:focus { border-color: var(--accent); box-shadow: none; }
 .g-carry .g-arm-r { transform: rotate(62deg); }
 
 /* shy: paws over the eyes, a small shiver */
-.g-shy .g-arm-l { transform: translate(20px, -39px) rotate(-60deg); }
-.g-shy .g-arm-r { transform: translate(-20px, -39px) rotate(60deg); }
+.g-shy .g-arm-l { transform: translate(3px, -2px) rotate(-151deg); }
+.g-shy .g-arm-r { transform: translate(-3px, -2px) rotate(151deg); }
 .g-shy .g-head { animation: g-shiver 0.5s ease-in-out 3; }
 .g-shy .g-blush { opacity: 0.95; }
 @keyframes g-shiver { 25% { transform: rotate(-2deg); } 75% { transform: rotate(2deg); } }

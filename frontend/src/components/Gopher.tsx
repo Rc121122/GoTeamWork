@@ -91,10 +91,12 @@ export default function Gopher({ mood = "idle", size = 120, look = 0, lookY = 0,
         </g>
 
         <g className="g-arm g-arm-l">
-          <ellipse cx="38" cy="140" rx="11" ry="20" className="g-fur" transform="rotate(18 38 140)" />
+          <ellipse cx="39" cy="141" rx="12.5" ry="21" className="g-fur" transform="rotate(18 39 141)" />
+          <circle cx="32" cy="160" r="12" className="g-paw g-hand" />
         </g>
         <g className="g-arm g-arm-r">
-          <ellipse cx="162" cy="140" rx="11" ry="20" className="g-fur" transform="rotate(-18 162 140)" />
+          <ellipse cx="161" cy="141" rx="12.5" ry="21" className="g-fur" transform="rotate(-18 161 141)" />
+          <circle cx="168" cy="160" r="12" className="g-paw g-hand" />
         </g>
       </g>
     </svg>
