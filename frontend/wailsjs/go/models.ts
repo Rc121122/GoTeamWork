@@ -1,178 +1,99 @@
-export namespace clip_helper {
-	
-	export class ClipboardItem {
-	    type: string;
-	    text?: string;
-	    image?: number[];
-	    files?: string[];
-	    isSingleFile?: boolean;
-	    singleFileName?: string;
-	    singleFileMime?: string;
-	    singleFileSize?: number;
-	    singleFileThumb?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ClipboardItem(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.type = source["type"];
-	        this.text = source["text"];
-	        this.image = source["image"];
-	        this.files = source["files"];
-	        this.isSingleFile = source["isSingleFile"];
-	        this.singleFileName = source["singleFileName"];
-	        this.singleFileMime = source["singleFileMime"];
-	        this.singleFileSize = source["singleFileSize"];
-	        this.singleFileThumb = source["singleFileThumb"];
-	    }
-	}
+// This file mirrors what `wails generate module` writes for the Go types the
+// app exposes. `wails dev` and `wails build` regenerate it; the frontend only
+// relies on the field names, which match the Go JSON tags.
 
+export namespace model {
+	export interface User {
+		id: string;
+		name: string;
+		roomId?: string;
+		isOnline: boolean;
+	}
+	export interface Room {
+		id: string;
+		name: string;
+		ownerId: string;
+		userIds: string[];
+		approvedUserIds: string[];
+	}
+	export interface Invite {
+		id: string;
+		inviterId: string;
+		inviter: string;
+		inviteeId: string;
+		message: string;
+		roomId?: string;
+		roomName?: string;
+		expiresAt: number;
+	}
+	export interface Entry {
+		id: string;
+		roomId: string;
+		userId: string;
+		userName: string;
+		time: number;
+		parentHash?: string;
+		hash: string;
+		kind: string;
+		body: any;
+	}
 }
 
-export namespace main {
-	
-	export class ChatMessage {
-	    id: string;
-	    roomId: string;
-	    userId: string;
-	    userName: string;
-	    message: string;
-	    timestamp: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ChatMessage(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.roomId = source["roomId"];
-	        this.userId = source["userId"];
-	        this.userName = source["userName"];
-	        this.message = source["message"];
-	        this.timestamp = source["timestamp"];
-	    }
+export namespace app {
+	export interface ConnectRequest {
+		address: string;
+		joinCode: string;
+		fingerprint: string;
+		name: string;
 	}
-	export class DroppedFilePayload {
-	    name: string;
-	    rel: string;
-	    data: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new DroppedFilePayload(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.rel = source["rel"];
-	        this.data = source["data"];
-	    }
+	export interface SessionInfo {
+		user: model.User;
+		serverName: string;
+		address: string;
+		fingerprint: string;
+		isHost: boolean;
 	}
-	export class Item {
-	    id: string;
-	    type: string;
-	    data: any;
-	
-	    static createFrom(source: any = {}) {
-	        return new Item(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.type = source["type"];
-	        this.data = source["data"];
-	    }
+	export interface FoundHost {
+		name: string;
+		address: string;
+		addresses: string[];
+		fingerprint?: string;
+		source: string;
+		trusted: boolean;
 	}
-	export class Operation {
-	    id: string;
-	    parentId: string;
-	    parentHash?: string;
-	    hash: string;
-	    opType: string;
-	    itemId: string;
-	    item?: Item;
-	    timestamp: number;
-	    userId?: string;
-	    userName?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Operation(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.parentId = source["parentId"];
-	        this.parentHash = source["parentHash"];
-	        this.hash = source["hash"];
-	        this.opType = source["opType"];
-	        this.itemId = source["itemId"];
-	        this.item = this.convertValues(source["item"], Item);
-	        this.timestamp = source["timestamp"];
-	        this.userId = source["userId"];
-	        this.userName = source["userName"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
+	export interface HostInfo {
+		name: string;
+		port: number;
+		addresses: string[];
+		joinCode: string;
+		fingerprint: string;
+		discoverable: boolean;
+		internet: boolean;
+		internetInvite?: string;
+		internetAvailable: boolean;
 	}
-	export class Room {
-	    id: string;
-	    name: string;
-	    ownerId: string;
-	    userIds: string[];
-	    approvedUserIds: string[];
-	
-	    static createFrom(source: any = {}) {
-	        return new Room(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.ownerId = source["ownerId"];
-	        this.userIds = source["userIds"];
-	        this.approvedUserIds = source["approvedUserIds"];
-	    }
+	export interface HostOverview {
+		info: HostInfo;
+		users: model.User[];
+		rooms: model.Room[];
 	}
-	export class User {
-	    id: string;
-	    name: string;
-	    roomId?: string;
-	    isOnline: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new User(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.roomId = source["roomId"];
-	        this.isOnline = source["isOnline"];
-	    }
+	export interface RecentItem {
+		entryId: string;
+		kind: string;
+		preview: string;
+		userName: string;
+		mine: boolean;
+		time: number;
+		size?: number;
+		image?: string;
 	}
-
+	export interface PasteResult {
+		kind: string;
+		note?: string;
+	}
+	export interface ShortcutInfo {
+		label: string;
+		available: boolean;
+		problem?: string;
+	}
 }
-

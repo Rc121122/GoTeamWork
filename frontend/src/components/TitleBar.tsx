@@ -1,45 +1,39 @@
-import React from 'react';
-import { WindowMinimise, WindowToggleMaximise, Quit } from '../../wailsjs/runtime/runtime';
+import { WindowHide, WindowMinimise, WindowToggleMaximise } from "../../wailsjs/runtime/runtime";
+import { isMac } from "../hooks/shortcuts";
+import { Dots } from "./Loaders";
 
-const TitleBar: React.FC = () => {
-  const isMac = typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes('mac');
+interface Props {
+  title: string;
+  status?: { label: string; tone: "ok" | "warn" | "off" };
+}
 
+/**
+ * The window's title bar. The whole bar drags the window.
+ * Windows and Linux windows are frameless, so the bar draws its own buttons.
+ * On macOS the system draws the close, minimise and zoom buttons over the
+ * left of the bar, so the bar leaves room for them instead.
+ */
+export default function TitleBar({ title, status }: Props) {
   return (
-    <div className={`title-bar ${isMac ? 'title-bar-mac' : ''}`}>
-      {isMac ? (
-        <div className="mac-header" style={{ WebkitAppRegion: 'no-drag', '--wails-draggable': 'no-drag' } as React.CSSProperties}>
-          <span className="red" onClick={Quit} />
-          <span className="yellow" onClick={WindowMinimise} />
-          <span className="green" onClick={WindowToggleMaximise} />
-          <div className="mac-title">GoTeamWork</div>
+    <header className={isMac ? "titlebar titlebar-mac" : "titlebar"} style={{ ["--wails-draggable" as string]: "drag" }} onDoubleClick={WindowToggleMaximise}>
+      <div className={isMac ? "titlebar-spacer-mac" : "titlebar-spacer"} />
+      <div className="titlebar-title">
+        <span className="brand-dot" aria-hidden />
+        {title}
+        {status && (
+          <span className={`status-pill status-${status.tone}`}>
+            {status.tone === "warn" && <Dots size={3} />}
+            {status.label}
+          </span>
+        )}
+      </div>
+      {!isMac && (
+        <div className="window-buttons" style={{ ["--wails-draggable" as string]: "no-drag" }}>
+          <button aria-label="Minimise" onClick={WindowMinimise}>—</button>
+          <button aria-label="Maximise" onClick={WindowToggleMaximise}>▢</button>
+          <button aria-label="Close" title="Close the window. GoTeamWork keeps running so the gopher still works; quit it from Settings." className="close" onClick={WindowHide}>✕</button>
         </div>
-      ) : (
-        <>
-          <div className="title-text">GoTeamWork</div>
-          <div className="title-bar-controls">
-            <button 
-              onClick={WindowMinimise}
-              className="title-btn"
-            >
-              _
-            </button>
-            <button 
-              onClick={WindowToggleMaximise}
-              className="title-btn"
-            >
-              □
-            </button>
-            <button 
-              onClick={Quit}
-              className="title-btn close"
-            >
-              ✕
-            </button>
-          </div>
-        </>
       )}
-    </div>
+    </header>
   );
-};
-
-export default TitleBar;
+}
